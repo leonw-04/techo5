@@ -1,5 +1,7 @@
 package config
 
+import "errors"
+
 // MusicAssistant is a Music Assistant server this device asks for music by voice: "play some Eagles"
 // searches it and plays what it finds on this device, which the server knows as a Sendspin player.
 // Token is a long-lived token of a Music Assistant user; it is never shown once saved, and a user
@@ -25,10 +27,17 @@ func (w MusicAssistantWriter) SetSource(v string) error {
 // Server saves the address, and the token unless token is nil: the setup page leaves a saved token
 // alone when its field is left empty.
 func (w MusicAssistantWriter) Server(url string, token *string) error {
-	return w.st.Update(func(c *Config) {
+	return w.st.UpdateChecked(func(c *Config) error {
+		if c.MusicFamily.Enabled && len(c.MusicFamily.Profiles) > 0 && c.MusicAssistant.URL != url {
+			return errors.New("delete the existing music profiles before changing the server address")
+		}
 		c.MusicAssistant.URL = url
 		if token != nil {
+			if c.MusicFamily.Enabled {
+				return errors.New("edit the access token in the family profile instead")
+			}
 			c.MusicAssistant.Token = *token
 		}
+		return nil
 	})
 }

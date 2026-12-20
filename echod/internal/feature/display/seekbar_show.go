@@ -64,6 +64,11 @@ func musicSeekRoute(rd home.Radio, paused bool, pos media.Position) seekView {
 // seconds. A token that may not use the queue's controls falls back to Home Assistant's seek on the
 // player, which takes the same place; any other failure is left alone.
 func musicSeek(to time.Duration) {
+	if media.MusicProfileAction(func(ctx context.Context, c musicassistant.Client, id string) error {
+		return c.PlayerSeek(ctx, id, int(max(to, 0)/time.Second))
+	}) {
+		return
+	}
 	c, set := libClient()
 	target, queue := spokenWhere()
 	if !set || queue == "" {

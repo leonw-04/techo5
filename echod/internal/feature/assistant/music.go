@@ -38,7 +38,7 @@ func playMusic(query, kind, source string) (string, error) {
 	if query == "" {
 		return "", fmt.Errorf("nothing was named to play")
 	}
-	c, _, err := maClient()
+	c, player, err := maClient()
 	if err != nil {
 		return "", err
 	}
@@ -50,7 +50,14 @@ func playMusic(query, kind, source string) (string, error) {
 	}
 	pctx, pcancel := context.WithTimeout(context.Background(), maStartWait+15*time.Second)
 	defer pcancel()
-	if err := playOnMA(pctx, f.pick.URI); err != nil {
+	wanted := func() bool {
+		m := config.Get().MusicAssistant
+		return m.URL == c.URL && m.Token == c.Token
+	}
+	if !wanted() {
+		return "", musicassistant.ErrOvertaken
+	}
+	if err := c.PlayChecked(pctx, player, f.pick.URI, maStartWait, maPoll, wanted); err != nil {
 		return "", err
 	}
 	return f.said(), nil

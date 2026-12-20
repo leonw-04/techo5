@@ -22,6 +22,11 @@ import (
 // was given for its music library, or, without one, through Home Assistant's entity for it (#485: most
 // devices have no Home Assistant token, and that way alone left play doing nothing).
 func resumeMusicAssistant() {
+	if media.MusicProfileAction(func(ctx context.Context, c musicassistant.Client, id string) error {
+		return c.PlayerCommand(ctx, id, "play")
+	}) {
+		return
+	}
 	if m := config.Get().MusicAssistant; m.Set() {
 		err := resumeDirect(musicassistant.Client{URL: m.URL, Token: m.Token})
 		if err == nil {

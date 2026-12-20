@@ -3,10 +3,12 @@
 package display
 
 import (
+	"context"
 	"strings"
 
 	"github.com/HuskerMinion/techo5/echod/internal/feature/home"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/media"
+	"github.com/HuskerMinion/techo5/echod/internal/lib/musicassistant"
 )
 
 // The radio and player lookups transport and station stepping use; tests put their own in.
@@ -24,6 +26,17 @@ func transport(t media.Transport) {
 	if followingRoom() {
 		go home.Get().FollowTransport(t)
 		return
+	}
+	if radioNow().MA {
+		command := t.Command()
+		if t == media.TransportToggle {
+			command = "play_pause"
+		}
+		if media.MusicProfileAction(func(ctx context.Context, c musicassistant.Client, id string) error {
+			return c.PlayerCommand(ctx, id, command)
+		}) {
+			return
+		}
 	}
 	media.Get().Transport(t)
 }

@@ -96,7 +96,7 @@ func libPartActs(l *librarySheet, z mediaZone) bool {
 		return z.kind == libPartMenu && z.index >= 0 && z.index < len(l.menu.choices)
 	}
 	switch z.kind {
-	case libPartDone, libPartNowPlaying, libPartBack, libPartTab, libPartSort, libPartGoSearch, libPartField, libPartPlay, libPartShuffle:
+	case libPartFamily, libPartPerson, libPartFamilyPrev, libPartFamilyNext, libPartDone, libPartNowPlaying, libPartBack, libPartTab, libPartSort, libPartGoSearch, libPartField, libPartPlay, libPartShuffle:
 		return true
 	case libPartItem:
 		p := l.current()
@@ -377,6 +377,10 @@ func (r *renderer) librarySheet(v *libraryView, th dashboard.Theme) {
 		return
 	}
 	l := v.sheet
+	if l.family != nil && l.family.picking {
+		r.familyPickerDraw(l, th)
+		return
+	}
 	whole := r.dst.Rect
 	if l.typing {
 		// The keyboard is the whole screen's, as the Wi-Fi passphrase's is; every tap on it is its.
@@ -512,6 +516,17 @@ func (r *renderer) librarySheet(v *libraryView, th dashboard.Theme) {
 		}
 	}
 
+	if l.family != nil {
+		profileBar := image.Rect(g.x0, g.view.Min.Y, g.x1, g.view.Min.Y+r.s(42))
+		word := l.family.name + " · " + familyWord("switch")
+		bw := min(profileBar.Dx(), max(r.s(160), pillW(word, true)))
+		pill(image.Rect(profileBar.Min.X, profileBar.Min.Y, profileBar.Min.X+bw, profileBar.Max.Y), "account", word, plain, pal.text, false, libPartFamily, 0)
+		if l.family.problem != "" {
+			x := profileBar.Min.X + bw + r.s(12)
+			r.text(fc.sub, r.fit(fc.sub, l.family.problem, max(0, profileBar.Max.X-x)), x, profileBar.Min.Y+r.s(28), pal.sub)
+		}
+		g.view.Min.Y = min(g.view.Max.Y, profileBar.Max.Y+r.s(8))
+	}
 	p := l.current()
 	clip = g.view
 	blocks, rowMax := r.libBlocks(&l, p, g, pal, fc, pill, &zones)

@@ -26,7 +26,8 @@ import (
 // musicSection is the Music Assistant server the voice assistant asks for songs, artists, albums and
 // playlists (config.MusicAssistant). The token is never shown: it is written, or left alone.
 func musicSection(ctx context.Context, w http.ResponseWriter, token string) {
-	m := config.Get().MusicAssistant
+	cfg := config.Get()
+	m := cfg.MusicAssistant
 	var addrs []string
 	for _, ip := range metrics.Addresses() {
 		addrs = append(addrs, ip.String())
@@ -49,8 +50,8 @@ func musicSection(ctx context.Context, w http.ResponseWriter, token string) {
 	 <input id="maurl" name="url" type="url" inputmode="url" value="%s" placeholder="http://192.168.1.20:8095" autocomplete="off">
 	 %s`,
 		trf("web_music_intro_s", html.EscapeString(strings.Join(addrs, ", "))), tr("web_music_address"), html.EscapeString(m.URL),
-		secretField("matoken", tr("web_music_token"), "matoken", m.Token != "", "notoken"))
-	if m.Set() {
+		musicLegacyToken(cfg))
+	if m.Set() && !cfg.MusicFamily.Enabled {
 		sourceField(w, m, a.providers, a.perr)
 	}
 	fmt.Fprintf(w, `<label for="sdelay">%s</label>
@@ -58,6 +59,7 @@ func musicSection(ctx context.Context, w http.ResponseWriter, token string) {
 	 <p class="note">%s</p>`,
 		trf("web_music_delay_d", config.MaxSendspinDelayMs), config.MaxSendspinDelayMs, sendspin.Get().Delay(), tr("web_music_delay_note"))
 	fmt.Fprintf(w, `<p><button type="submit">%s</button></p></form>`, tr("web_save"))
+	musicFamilySection(w, token, cfg)
 	pairingToken(w, sendspin.PairingToken())
 	sectionClose(w)
 }
@@ -173,10 +175,16 @@ func sourceOK(v string) bool {
 }
 
 func saveMusic(r *http.Request) string {
+	if r.PostFormValue("profile_op") != "" {
+		return saveMusicFamily(r)
+	}
 	addr := strings.TrimRight(strings.TrimSpace(r.PostFormValue("url")), "/")
 	if addr != "" {
 		u, err := url.Parse(addr)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return tr("web_music_bad_address")
+		}
+		if u.RawQuery != "" || u.Fragment != "" {
 			return tr("web_music_bad_address")
 		}
 		if u.User != nil {

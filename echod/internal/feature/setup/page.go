@@ -366,6 +366,9 @@ func (f *Feature) save(w http.ResponseWriter, r *http.Request) {
 		problem = saveBrain(r)
 	case "music":
 		problem = saveMusic(r)
+		if r.PostFormValue("profile_op") == "test" && problem == "" {
+			done = "tested"
+		}
 	case "streaming":
 		problem = saveStreaming(r)
 	case "bluetooth":

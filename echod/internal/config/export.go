@@ -187,6 +187,9 @@ func Restored(cur Config, file []byte, model string) (Restoration, error) {
 	// for it with it, rather than taken for one that turns it off.
 	var sections map[string]json.RawMessage
 	if json.Unmarshal(f.Settings, &sections) == nil {
+		if _, ok := sections["music_family"]; !ok && c.MusicAssistant.URL == cur.MusicAssistant.URL {
+			c.MusicFamily = deepCopy(cur).MusicFamily
+		}
 		if _, ok := sections["realtime"]; !ok {
 			c.Realtime = cur.Realtime
 			for i := range c.Wake.Words {
@@ -283,6 +286,10 @@ func ClearSecrets(c *Config) {
 	c.Brain.Key = ""
 	c.Dashboard.Key = ""
 	c.MusicAssistant.Token = ""
+	for i := range c.MusicFamily.Profiles {
+		c.MusicFamily.Profiles[i].Token = ""
+	}
+	c.MusicFamily.ActiveID = ""
 	c.Home.HouseWord = ""
 	c.Home.Immich.Key = ""
 	c.Wake.Send.Token = ""
@@ -329,6 +336,18 @@ func KeepSecrets(c *Config, from Config) (reenter []string) {
 	keep(&c.Brain.Key, from.Brain.Key, c.Brain.LLM == from.Brain.LLM, "the assistant's key")
 	keep(&c.Dashboard.Key, from.Dashboard.Key, c.Dashboard.Server == from.Dashboard.Server, "the dashboard server's key")
 	keep(&c.MusicAssistant.Token, from.MusicAssistant.Token, c.MusicAssistant.URL == from.MusicAssistant.URL, "Music Assistant's token")
+	for i := range c.MusicFamily.Profiles {
+		p := &c.MusicFamily.Profiles[i]
+		old, _ := from.MusicFamily.Profile(p.ID)
+		keep(&p.Token, old.Token, c.MusicAssistant.URL == from.MusicAssistant.URL, "Music Assistant profile token")
+		if p.Token == "" && old.Token == "" {
+			reenter = append(reenter, "Music Assistant profile token")
+		}
+	}
+	// The profile selection is local to this device, never imported from a settings file.
+	c.MusicFamily.ActiveID = from.MusicFamily.ActiveID
+	c.syncMusicFamily()
+
 	keep(&c.Home.Immich.Key, from.Home.Immich.Key, c.Home.Immich.Server == from.Home.Immich.Server, "Immich's key")
 	keep(&c.Home.Reolink.Pass, from.Home.Reolink.Pass,
 		c.Home.Reolink.Base == from.Home.Reolink.Base && c.Home.Reolink.User == from.Home.Reolink.User &&

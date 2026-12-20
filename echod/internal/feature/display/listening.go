@@ -4,6 +4,8 @@ package display
 
 import (
 	"context"
+	"github.com/HuskerMinion/techo5/echod/internal/config"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/media"
 	"image"
 	"image/color"
 	"log/slog"
@@ -76,6 +78,10 @@ func (d *Display) spokenWord(rd home.Radio, paused bool, now time.Time) (bool, f
 		return false, 1
 	}
 	key := rd.Title + "\x00" + rd.Now
+	family := familyConfigured()
+	if family {
+		key += "\x00" + config.Get().MusicFamily.ActiveID
+	}
 	spoken.mu.Lock()
 	defer spoken.mu.Unlock()
 	s := &spoken.s
@@ -85,7 +91,20 @@ func (d *Display) spokenWord(rd home.Radio, paused bool, now time.Time) (bool, f
 	if !s.asking && now.Sub(s.at) >= spokenEvery {
 		s.asking = true
 		go func() {
-			target, queue := spokenFind()
+			target, queue := "", ""
+			if family {
+				ids, err := familyPlayerIDs()
+				if err == nil {
+					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					p, err := c.Player(ctx, ids...)
+					cancel()
+					if err == nil && p.Available {
+						target, queue = p.ID, p.ID
+					}
+				}
+			} else {
+				target, queue = spokenFind()
+			}
 			var n musicassistant.QueueNow
 			if queue != "" {
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -148,6 +167,11 @@ func spokenWhere() (target, queue string) {
 // past the end, a queue no longer playing, an answer that came too late for a skip that was made) is
 // left alone, as a seek then could go past the end, move something else, or skip twice.
 func spokenSkipBy(seconds int) {
+	if media.MusicProfileAction(func(ctx context.Context, c musicassistant.Client, id string) error {
+		return c.Skip(ctx, id, seconds)
+	}) {
+		return
+	}
 	c, set := libClient()
 	target, queue := spokenWhere()
 	if !set || queue == "" {
@@ -197,6 +221,11 @@ func (d *Display) spokenSpeedUp() {
 		return
 	}
 	next := spokenNextSpeed(speed)
+	if media.MusicProfileAction(func(ctx context.Context, c musicassistant.Client, id string) error {
+		return c.SetSpeed(ctx, id, next)
+	}) {
+		return
+	}
 	slog.Info("now playing: playback speed", "speed", next)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
