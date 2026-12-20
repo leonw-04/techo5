@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/HuskerMinion/techo5/echod/internal/config"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/media"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/hass"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/musicassistant"
@@ -193,7 +194,7 @@ func (f *Feature) pageModes() PlayModes {
 // SetShuffle turns the shuffle of the player on the page on or off, shown here at once and sent with
 // media_player.shuffle_set.
 func (f *Feature) SetShuffle(on bool) {
-	if ownMusic() && f.Radio().MA && media.MusicProfileAction(func(ctx context.Context, c musicassistant.Client, id string) error {
+	if config.Get().MusicFamily.Enabled && ownMusic() && f.Radio().MA && media.MusicProfileAction(func(ctx context.Context, c musicassistant.Client, id string) error {
 		return c.PlayerShuffle(ctx, id, on)
 	}) {
 		return
@@ -213,7 +214,7 @@ func (f *Feature) ToggleShuffle() { f.SetShuffle(!f.pageModes().Shuffle) }
 // CycleRepeat steps the repeat of the player on the page to the next of off, all and one, shown here at
 // once and sent with media_player.repeat_set.
 func (f *Feature) CycleRepeat() {
-	if ownMusic() && f.Radio().MA {
+	if config.Get().MusicFamily.Enabled && ownMusic() && f.Radio().MA {
 		next := NextRepeat(f.pageModes().Repeat)
 		if media.MusicProfileAction(func(ctx context.Context, c musicassistant.Client, id string) error {
 			return c.PlayerRepeat(ctx, id, next)

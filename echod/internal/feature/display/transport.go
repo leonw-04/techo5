@@ -6,6 +6,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/HuskerMinion/techo5/echod/internal/config"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/home"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/media"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/musicassistant"
@@ -27,7 +28,7 @@ func transport(t media.Transport) {
 		go home.Get().FollowTransport(t)
 		return
 	}
-	if radioNow().MA {
+	if config.Get().MusicFamily.Enabled && radioNow().MA {
 		command := t.Command()
 		if t == media.TransportToggle {
 			command = "play_pause"

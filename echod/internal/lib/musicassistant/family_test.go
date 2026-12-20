@@ -81,7 +81,10 @@ func TestFamilyAuthorizationIsolation(t *testing.T) {
 	if err := child.PlayerCommand(ctx, "echo", "pause"); !IsForbidden(err) {
 		t.Fatalf("expected forbidden, got %v", err)
 	}
-	if len(requests) != 7 {
+	if err := child.PlayerVolume(ctx, "echo", 40); !IsForbidden(err) {
+		t.Fatalf("restricted volume: %v", err)
+	}
+	if len(requests) != 8 {
 		t.Fatalf("unexpected retry or fallback: %v", requests)
 	}
 	for _, tc := range []struct{ token, kind string }{{"invalid", "auth"}, {"offline", "offline"}} {

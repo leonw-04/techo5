@@ -96,7 +96,7 @@ func libPartActs(l *librarySheet, z mediaZone) bool {
 		return z.kind == libPartMenu && z.index >= 0 && z.index < len(l.menu.choices)
 	}
 	switch z.kind {
-	case libPartFamily, libPartPerson, libPartFamilyPrev, libPartFamilyNext, libPartDone, libPartNowPlaying, libPartBack, libPartTab, libPartSort, libPartGoSearch, libPartField, libPartPlay, libPartShuffle:
+	case libPartFamilyHome, libPartFamily, libPartPerson, libPartFamilyPrev, libPartFamilyNext, libPartDone, libPartNowPlaying, libPartBack, libPartTab, libPartSort, libPartGoSearch, libPartField, libPartPlay, libPartShuffle:
 		return true
 	case libPartItem:
 		p := l.current()
@@ -478,7 +478,7 @@ func (r *renderer) librarySheet(v *libraryView, th dashboard.Theme) {
 				icon, word = "magnify", ""
 			}
 			fill, fg := plain, pal.text
-			if i == l.tab {
+			if i == l.tab && !l.familyHomeOn {
 				fill, fg = lit, pal.bg
 			}
 			pill(image.Rect(x, bar.Min.Y, x+w, bar.Max.Y), icon, word, fill, fg, false, libPartTab, i)
@@ -491,7 +491,7 @@ func (r *renderer) librarySheet(v *libraryView, th dashboard.Theme) {
 		iconsX := row.Max.X - (libTabs-libFavorites)*iconW - (libTabs-libFavorites-1)*tabGap
 		for i := libFavorites; i < libTabs; i++ {
 			fill, fg := plain, pal.text
-			if i == l.tab {
+			if i == l.tab && !l.familyHomeOn {
 				fill, fg = lit, pal.bg
 			}
 			ix := iconsX + (i-libFavorites)*(iconW+tabGap)
@@ -501,7 +501,7 @@ func (r *renderer) librarySheet(v *libraryView, th dashboard.Theme) {
 		for i := libRowTabs; i < libFavorites; i++ {
 			w := pillW(libWord(i), false)
 			fill, fg := plain, pal.text
-			if i == l.tab {
+			if i == l.tab && !l.familyHomeOn {
 				fill, fg = lit, pal.bg
 			}
 			pill(image.Rect(x, row.Min.Y, x+w, row.Max.Y), "", libWord(i), fill, fg, false, libPartTab, i)
@@ -519,7 +519,17 @@ func (r *renderer) librarySheet(v *libraryView, th dashboard.Theme) {
 	if l.family != nil {
 		profileBar := image.Rect(g.x0, g.view.Min.Y, g.x1, g.view.Min.Y+r.s(42))
 		word := l.family.name + " · " + familyWord("switch")
+		homeW := r.s(62)
+		homeFill, homeFG := plain, pal.text
+		if l.familyHomeOn {
+			homeFill, homeFG = lit, pal.bg
+		}
+		pill(image.Rect(profileBar.Min.X, profileBar.Min.Y, profileBar.Min.X+homeW, profileBar.Max.Y), "home", "", homeFill, homeFG, false, libPartFamilyHome, 0)
+		profileBar.Min.X += homeW + r.s(8)
 		bw := min(profileBar.Dx(), max(r.s(160), pillW(word, true)))
+		if l.family.problem != "" {
+			bw = min(bw, profileBar.Dx()/2)
+		}
 		pill(image.Rect(profileBar.Min.X, profileBar.Min.Y, profileBar.Min.X+bw, profileBar.Max.Y), "account", word, plain, pal.text, false, libPartFamily, 0)
 		if l.family.problem != "" {
 			x := profileBar.Min.X + bw + r.s(12)

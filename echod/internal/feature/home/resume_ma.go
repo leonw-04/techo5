@@ -23,7 +23,7 @@ import (
 // devices have no Home Assistant token, and that way alone left play doing nothing).
 func resumeMusicAssistant() {
 	if media.MusicProfileAction(func(ctx context.Context, c musicassistant.Client, id string) error {
-		return c.PlayerCommand(ctx, id, "play")
+		return c.Resume(ctx, id)
 	}) {
 		return
 	}

@@ -4,8 +4,6 @@ package display
 
 import (
 	"context"
-	"github.com/HuskerMinion/techo5/echod/internal/config"
-	"github.com/HuskerMinion/techo5/echod/internal/feature/media"
 	"image"
 	"image/color"
 	"log/slog"
@@ -14,8 +12,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/HuskerMinion/techo5/echod/internal/config"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/home"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/media"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/musicassistant"
 )
 
@@ -36,8 +36,9 @@ var spokenSpeeds = []float64{0.75, 1, 1.25, 1.5, 2}
 
 // spokenState is what Music Assistant last said this device's queue plays, for the track key.
 type spokenState struct {
-	key string
-	at  time.Time
+	profileID string
+	key       string
+	at        time.Time
 	// answered is the track key the answer in now was for, and named whether the page's title named
 	// its item then.
 	answered      string
@@ -79,12 +80,20 @@ func (d *Display) spokenWord(rd home.Radio, paused bool, now time.Time) (bool, f
 	}
 	key := rd.Title + "\x00" + rd.Now
 	family := familyConfigured()
+	profileID := ""
 	if family {
-		key += "\x00" + config.Get().MusicFamily.ActiveID
+		profileID = config.Get().MusicFamily.ActiveID
+		key += "\x00" + profileID
 	}
 	spoken.mu.Lock()
 	defer spoken.mu.Unlock()
 	s := &spoken.s
+	if s.profileID != profileID {
+		s.profileID = profileID
+		s.now = musicassistant.QueueNow{}
+		s.named = false
+		s.answered, s.target, s.queue = "", "", ""
+	}
 	if s.key != key {
 		s.key, s.at = key, time.Time{} // asked again at once; the last answer stands until then
 	}

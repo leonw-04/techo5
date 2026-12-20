@@ -30,6 +30,7 @@ const (
 	libPartPerson
 	libPartFamilyPrev
 	libPartFamilyNext
+	libPartFamilyHome
 )
 const familyPageSize = 4
 
@@ -51,12 +52,17 @@ func familyMatch(f *familyLibrary) bool {
 }
 
 func (d *Display) familyPicker(tab int) {
+	home := tab == libFamilyHome
+	if home {
+		tab = libArtists
+	}
 	c := config.Get()
 	l := &librarySheet{opening: libOpenings.Add(1), set: true, tab: tab, lit: -1,
 		family: &familyLibrary{picking: true, people: c.MusicFamily.Public()}}
 	for i := range l.roots {
 		l.roots[i] = newLibPage(i, musicassistant.Entry{})
 	}
+	l.familyHome, l.familyHomeOn = newLibPage(libFamilyHome, musicassistant.Entry{}), home
 	libLast.Store(nil)
 	libPics.setChanged(d.wake)
 	d.mu.Lock()
@@ -68,9 +74,16 @@ func (d *Display) familyPicker(tab int) {
 var familyPlayerIDs = media.LibraryPlayerIDs
 
 func (d *Display) familyOpen(tab int) {
+	home := tab == libFamilyHome
+	if home {
+		tab = libArtists
+	}
 	c := config.Get()
 	p, ok := c.MusicFamily.Profile(c.MusicFamily.ActiveID)
 	if !ok || p.Token == "" {
+		if home {
+			tab = libFamilyHome
+		}
 		d.familyPicker(tab)
 		return
 	}
@@ -80,6 +93,7 @@ func (d *Display) familyOpen(tab int) {
 	for i := range l.roots {
 		l.roots[i] = newLibPage(i, musicassistant.Entry{})
 	}
+	l.familyHome, l.familyHomeOn = newLibPage(libFamilyHome, musicassistant.Entry{}), home
 	libLast.Store(nil)
 	libPics.setChanged(d.wake)
 	d.mu.Lock()
@@ -121,7 +135,7 @@ func (d *Display) familyOpen(tab int) {
 		d.wake()
 	}()
 	if tab != libQueue && tab != libSearch {
-		d.libLoad(l.roots[tab].id)
+		d.libLoad(l.current().id)
 	}
 }
 
@@ -162,7 +176,7 @@ func (d *Display) familyPickerTap(l *librarySheet, z mediaZone) {
 			})
 			break
 		}
-		d.familyOpen(l.tab)
+		d.familyOpen(l.familyTab())
 	}
 	d.wake()
 }
@@ -322,4 +336,45 @@ func (d *Display) familyLeave(l *librarySheet) {
 	d.musicPendingStart(true)
 	d.closeDashboard()
 	d.wake()
+}
+
+// familyTab preserves the overview on a profile switch without introducing a
+// new index into the existing, translated tab arrays.
+func (l *librarySheet) familyTab() int {
+	if l.familyHomeOn {
+		return libFamilyHome
+	}
+	return l.tab
+}
+
+func fetchFamilyHome(ctx context.Context, c musicassistant.Client) ([]libSection, bool, error) {
+	var out []libSection
+	var first error
+	recent, err := c.RecentlyPlayed(ctx, 12)
+	if err == nil {
+		out = append(out, libSection{word: libRecent, show: libShowRow, entries: usable(recent)})
+	} else {
+		first = err
+	}
+	for _, k := range []struct {
+		word      int
+		kind, typ string
+	}{
+		{libFavorites, musicassistant.KindTracks, "track"},
+		{libAlbums, musicassistant.KindAlbums, "album"},
+		{libPlaylists, musicassistant.KindPlaylists, "playlist"},
+	} {
+		got, err := c.Favorites(ctx, k.kind, 12)
+		if err != nil {
+			if first == nil {
+				first = err
+			}
+			continue
+		}
+		out = append(out, libSection{word: k.word, show: libShowRow, kind: k.typ, entries: usable(got)})
+	}
+	if len(out) == 0 {
+		return nil, false, first
+	}
+	return out, false, nil
 }

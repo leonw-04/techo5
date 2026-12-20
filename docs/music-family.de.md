@@ -46,7 +46,7 @@ nutzt die Profilbibliothek nicht die Home-Assistant-Service-Identität als Ersat
    Bibliotheksknopf in Now Playing öffnen. Die Auswahl „Wer möchte Musik hören?“
    erscheint. Weitere Personen sind über die Seitentasten erreichbar.
    Der Kopf der Bibliothek zeigt das aktive Profil und öffnet die Auswahl erneut.
-   Die bisherigen Bibliothekstabs, Such-Tastatur und Albumcover bleiben erhalten.
+   Die Startseite zeigt zuletzt gespielte Titel und Favoriten mit großen Albumcovern; das Haus-Symbol führt wieder dorthin. Die bisherigen Bibliothekstabs und Such-Tastatur bleiben erhalten.
 
 Die Auswahl eines anderen Profils verändert nicht den Audiostream und sendet
 keinen Stopp-/Play-Befehl. Neu ausgelöste Bibliotheksaktionen verwenden dessen
@@ -127,10 +127,7 @@ sind die Schritte in building.md und ein eigener Release-Signaturschlüssel nöt
 
 ## Bekannte Grenzen / Abnahmetests
 
-Der native Stand verwendet die bisherige Bibliothek statt eines separaten
-Startseiten-Feeds und die bestehende Now-Playing-Darstellung, ergänzt um das
-aktive Profil. Die Lautstärkeregelung des lokalen Lautsprechers ist weiterhin
-die geräteseitige TECHO5-Regelung. Andere HA-Dashboardkarten und externe HA-Aktionen
+Der native Stand verwendet die bestehende Bibliothek, ergänzt um eine persönliche Startseite und die bestehende Now-Playing-Darstellung mit aktivem Profil. Der Lautstärkeregler in Now Playing sendet bei Music-Assistant-Musik die Einstellung beim Loslassen über die authentifizierte Player-API; lokale Hardware-Lautstärkesteuerung bleibt geräteseitig. Andere HA-Dashboardkarten und externe HA-Aktionen
 bleiben mit ihrer eigenen HA-Identität funktionsfähig. Die Profilbibliothek ist
 auf den lokalen Echo Show begrenzt. Kein Test auf einem echten Echo Show oder
 einer echten Music-Assistant-Instanz ist durch diese Änderung ersetzt.

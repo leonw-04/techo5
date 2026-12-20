@@ -53,11 +53,12 @@ const (
 	libArtist
 	libAlbum
 	libPlaylist
-	libPodcast   // a podcast, opened for its episodes
-	libAudiobook // an audiobook, opened for its chapters
-	libFolder    // a folder of the browse tree
-	libSeries    // a series of audiobooks, opened for its parts
-	libEpisode   // a podcast episode, opened for its details
+	libPodcast    // a podcast, opened for its episodes
+	libAudiobook  // an audiobook, opened for its chapters
+	libFolder     // a folder of the browse tree
+	libSeries     // a series of audiobooks, opened for its parts
+	libEpisode    // a podcast episode, opened for its details
+	libFamilyHome // profile overview, not one of the legacy tabs
 )
 
 // How many items the Continue listening row shows.
@@ -167,7 +168,9 @@ const (
 
 // librarySheet is the library while it is up.
 type librarySheet struct {
-	family *familyLibrary
+	family       *familyLibrary
+	familyHome   libPage
+	familyHomeOn bool
 	// opening tells one opening of the library from the next: a player looked up for one is not set
 	// on another opened while the lookup took its time.
 	opening uint64
@@ -290,11 +293,17 @@ func (l *librarySheet) current() *libPage {
 	if n := len(l.stack); n > 0 {
 		return &l.stack[n-1]
 	}
+	if l.familyHomeOn {
+		return &l.familyHome
+	}
 	return &l.roots[l.tab]
 }
 
 // byID is the page id, if it is still one of the sheet's.
 func (l *librarySheet) byID(id int64) *libPage {
+	if id != 0 && l.familyHome.id == id {
+		return &l.familyHome
+	}
 	for i := range l.stack {
 		if l.stack[i].id == id {
 			return &l.stack[i]
@@ -488,7 +497,11 @@ func libWord(i int) string {
 // sheet's own; from a card, target is empty and the player is found for entity, the card's media
 // player, or for this device when the card names none.
 func (d *Display) openLibrary(target, entity string, fromCard bool) {
-	d.openLibraryOn(target, entity, fromCard, libArtists)
+	tab := libArtists
+	if familyConfigured() {
+		tab = libFamilyHome
+	}
+	d.openLibraryOn(target, entity, fromCard, tab)
 }
 
 // openLibraryOn is openLibrary on tab. The queue tab needs the player's queue, so from a card it is read
@@ -501,6 +514,9 @@ func (d *Display) openLibraryOn(target, entity string, fromCard bool, tab int) {
 			d.familyPicker(tab)
 		}
 		return
+	}
+	if tab == libFamilyHome {
+		tab = libArtists
 	}
 	c, set := libClient()
 	// The player and the sheet's entity are Home Assistant entity ids (they can carry a room or a name),
@@ -560,8 +576,8 @@ func (d *Display) libraryViewNow() *libraryView {
 	}
 	v := &libraryView{sheet: *d.dashLibrary}
 	d.mu.Unlock()
-	if f := v.sheet.family; f != nil && !f.picking && !familyMatch(f) {
-		d.familyPicker(v.sheet.tab)
+	if v.sheet.family == nil && familyConfigured() || v.sheet.family != nil && !v.sheet.family.picking && !familyMatch(v.sheet.family) {
+		d.familyPicker(v.sheet.familyTab())
 		return d.libraryViewNow()
 	}
 	v.sheet.playing = d.nowPlaying()
@@ -694,6 +710,8 @@ func fetchLibPage(ctx context.Context, c musicassistant.Client, p libPage, limit
 // details and where it was left.
 func fetchLibPageInto(ctx context.Context, c musicassistant.Client, p *libPage, limit int) ([]libSection, bool, error) {
 	switch p.what {
+	case libFamilyHome:
+		return fetchFamilyHome(ctx, c)
 	case libFavorites:
 		// Each kind's favorites, as a search shows what it found: a row of each, the tracks as tracks.
 		kinds := []struct {
@@ -942,6 +960,10 @@ func (d *Display) libraryTap(x, y int) bool {
 	if l == nil || d.r == nil {
 		return false
 	}
+	if l.family == nil && familyConfigured() {
+		d.familyPicker(l.familyTab())
+		return true
+	}
 	if f := l.family; f != nil {
 		if f.picking {
 			z, _, _ := d.r.libraryAt(x, y)
@@ -949,7 +971,7 @@ func (d *Display) libraryTap(x, y int) bool {
 			return true
 		}
 		if !familyMatch(f) {
-			d.familyPicker(l.tab)
+			d.familyPicker(l.familyTab())
 			return true
 		}
 	}
@@ -971,7 +993,14 @@ func (d *Display) libraryTap(x, y int) bool {
 	p := l.current()
 	switch z.kind {
 	case libPartFamily:
-		d.familyPicker(l.tab)
+		d.familyPicker(l.familyTab())
+	case libPartFamilyHome:
+		var id int64
+		d.editLibrary(func(n *librarySheet) {
+			n.familyHomeOn, n.tab, n.stack = true, libArtists, nil
+			id = n.familyHome.id
+		})
+		d.libReload(id)
 	case libPartDone:
 		d.mu.Lock()
 		d.dashLibrary = nil
@@ -999,6 +1028,7 @@ func (d *Display) libraryTap(x, y int) bool {
 		ask, again := false, false
 		d.editLibrary(func(n *librarySheet) {
 			n.tab, n.stack = tab, nil
+			n.familyHomeOn = false
 			// A tab not yet read, or one that could not be, is asked for; one read is shown as it was
 			// left, and asks for more only as it is scrolled.
 			if tab == libFavorites || tab == libRecent || tab == libQueue {
@@ -1030,7 +1060,7 @@ func (d *Display) libraryTap(x, y int) bool {
 			}
 		})
 	case libPartGoSearch:
-		d.editLibrary(func(n *librarySheet) { n.tab, n.stack = libSearch, nil })
+		d.editLibrary(func(n *librarySheet) { n.tab, n.stack = libSearch, nil; n.familyHomeOn = false })
 	case libPartField:
 		d.editLibrary(func(n *librarySheet) {
 			n.typing, n.text, n.shifted, n.symbols = true, n.roots[libSearch].query, false, false
@@ -1107,7 +1137,7 @@ func (d *Display) libraryHold(x, y int) bool {
 	d.mu.Lock()
 	l := d.dashLibrary
 	d.mu.Unlock()
-	if l == nil || d.r == nil || l.typing || l.menu.open || l.target == "" || l.family != nil && (l.family.picking || !familyMatch(l.family)) {
+	if l == nil || d.r == nil || l.typing || l.menu.open || l.target == "" || l.family != nil && (l.family.picking || !familyMatch(l.family)) || l.family == nil && familyConfigured() {
 		return false
 	}
 	z, _, _ := d.r.libraryAt(x, y)
@@ -1475,7 +1505,7 @@ func (d *Display) reopenLibrary(queue bool) {
 		return
 	}
 	if familyConfigured() {
-		tab := libArtists
+		tab := libFamilyHome
 		if queue {
 			tab = libQueue
 		}

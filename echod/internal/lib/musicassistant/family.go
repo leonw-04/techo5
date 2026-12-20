@@ -74,3 +74,8 @@ func (c Client) PlayerRepeat(ctx context.Context, id, mode string) error {
 	}
 	return c.do(ctx, "players/cmd/repeat", map[string]any{"player_id": id, "repeat_mode": mode}, nil)
 }
+
+// PlayerVolume is Music Assistant's 0–100 volume level for the existing player.
+func (c Client) PlayerVolume(ctx context.Context, id string, level int) error {
+	return c.do(ctx, "players/cmd/volume_set", map[string]any{"player_id": id, "volume_level": min(max(level, 0), 100)}, nil)
+}
