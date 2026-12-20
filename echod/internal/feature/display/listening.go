@@ -12,8 +12,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/HuskerMinion/techo5/echod/internal/config"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/dashboard"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/home"
+	"github.com/HuskerMinion/techo5/echod/internal/feature/media"
 	"github.com/HuskerMinion/techo5/echod/internal/lib/musicassistant"
 )
 
@@ -34,8 +36,9 @@ var spokenSpeeds = []float64{0.75, 1, 1.25, 1.5, 2}
 
 // spokenState is what Music Assistant last said this device's queue plays, for the track key.
 type spokenState struct {
-	key string
-	at  time.Time
+	profileID string
+	key       string
+	at        time.Time
 	// answered is the track key the answer in now was for, and named whether the page's title named
 	// its item then.
 	answered      string
@@ -76,16 +79,41 @@ func (d *Display) spokenWord(rd home.Radio, paused bool, now time.Time) (bool, f
 		return false, 1
 	}
 	key := rd.Title + "\x00" + rd.Now
+	family := familyConfigured()
+	profileID := ""
+	if family {
+		profileID = config.Get().MusicFamily.ActiveID
+		key += "\x00" + profileID
+	}
 	spoken.mu.Lock()
 	defer spoken.mu.Unlock()
 	s := &spoken.s
+	if s.profileID != profileID {
+		s.profileID = profileID
+		s.now = musicassistant.QueueNow{}
+		s.named = false
+		s.answered, s.target, s.queue = "", "", ""
+	}
 	if s.key != key {
 		s.key, s.at = key, time.Time{} // asked again at once; the last answer stands until then
 	}
 	if !s.asking && now.Sub(s.at) >= spokenEvery {
 		s.asking = true
 		go func() {
-			target, queue := spokenFind()
+			target, queue := "", ""
+			if family {
+				ids, err := familyPlayerIDs()
+				if err == nil {
+					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					p, err := c.Player(ctx, ids...)
+					cancel()
+					if err == nil && p.Available {
+						target, queue = p.ID, p.ID
+					}
+				}
+			} else {
+				target, queue = spokenFind()
+			}
 			var n musicassistant.QueueNow
 			if queue != "" {
 				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -148,6 +176,11 @@ func spokenWhere() (target, queue string) {
 // past the end, a queue no longer playing, an answer that came too late for a skip that was made) is
 // left alone, as a seek then could go past the end, move something else, or skip twice.
 func spokenSkipBy(seconds int) {
+	if media.MusicProfileAction(func(ctx context.Context, c musicassistant.Client, id string) error {
+		return c.Skip(ctx, id, seconds)
+	}) {
+		return
+	}
 	c, set := libClient()
 	target, queue := spokenWhere()
 	if !set || queue == "" {
@@ -197,6 +230,11 @@ func (d *Display) spokenSpeedUp() {
 		return
 	}
 	next := spokenNextSpeed(speed)
+	if media.MusicProfileAction(func(ctx context.Context, c musicassistant.Client, id string) error {
+		return c.SetSpeed(ctx, id, next)
+	}) {
+		return
+	}
 	slog.Info("now playing: playback speed", "speed", next)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

@@ -70,6 +70,15 @@ func (d *Display) libStartOver(l *librarySheet, p *libPage, kind string, lit int
 // player: play_media asks for the player itself), Home Assistant plays it, which goes on from where it
 // was left, and then moves it to start seconds in.
 func (d *Display) libPlayAt(l *librarySheet, e musicassistant.Entry, kind string, chapter int, start float64, lit int) {
+	if l.family != nil {
+		if l.target == "" || e.URI == "" {
+			return
+		}
+		d.familyRequest(l, func(ctx context.Context, c musicassistant.Client) error {
+			return c.PlayFrom(ctx, l.target, e.URI, chapter, chapter < 0)
+		}, func() { d.familyLeave(l) })
+		return
+	}
 	if l.target == "" || e.URI == "" {
 		return
 	}

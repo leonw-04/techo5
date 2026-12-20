@@ -71,6 +71,8 @@ func pageScript(w io.Writer) {
   if(same)form=f;
  });
  if(!form)return;
+ // Open the matching profile row, not another user's form.
+ if(k.what==='music'){var row=form.closest('details');if(row)row.open=true;}
  var n={};
  Array.prototype.forEach.call(form.elements,function(e){
   var t=(e.type||'').toLowerCase();
@@ -83,6 +85,22 @@ func pageScript(w io.Writer) {
   if(i<x.length)e.value=x[i];
  });
 })();
+document.querySelectorAll('form[data-music-profile]').forEach(function(f){
+ var b=f.querySelector('button[value=test]'),status=f.querySelector('[data-profile-status]');
+ if(!b||!status||!window.fetch||!window.URLSearchParams||!window.FormData)return;
+ b.addEventListener('click',function(e){
+  e.preventDefault();
+  var data=new URLSearchParams(new FormData(f));data.set('profile_op','test');
+  var buttons=f.querySelectorAll('button');
+  buttons.forEach(function(el){el.disabled=true;});
+  status.hidden=false;status.textContent=b.dataset.testing;
+  fetch(f.action,{method:'POST',credentials:'same-origin',headers:{Accept:'application/json'},cache:'no-store',body:data})
+   .then(function(r){if(!r.ok)throw Error();return r.json();})
+   .then(function(r){status.textContent=r.message;})
+   .catch(function(){status.textContent=b.dataset.failed;})
+   .finally(function(){buttons.forEach(function(el){el.disabled=false;});});
+ });
+});
 document.querySelectorAll('button.addon-close').forEach(function(b){
  var row=b.closest&&b.closest('details');if(!row)return;
  b.hidden=false;

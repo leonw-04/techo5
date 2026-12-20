@@ -3,14 +3,18 @@
 package display
 
 import (
+	"context"
 	"fmt"
 	"image"
 	"image/color"
+	"math"
 	"time"
 
+	"github.com/HuskerMinion/techo5/echod/internal/config"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/home"
 	"github.com/HuskerMinion/techo5/echod/internal/feature/media"
 	"github.com/HuskerMinion/techo5/echod/internal/hardware/touch"
+	"github.com/HuskerMinion/techo5/echod/internal/lib/musicassistant"
 )
 
 // The volume slider over Now Playing (#825): the speaker beside the page's forward button, or on the
@@ -183,6 +187,15 @@ func (d *Display) volumeSliderGesture(g touch.Gesture) {
 func (d *Display) slideVolume(level float64, final bool) {
 	level = min(max(level, 0), 1)
 	if setFollowVolume(level) {
+		return
+	}
+	if config.Get().MusicFamily.Enabled && radioNow().MA {
+		// Commit on lift so rapid drag updates cannot race each other at the server.
+		if final {
+			media.MusicProfileAction(func(ctx context.Context, c musicassistant.Client, id string) error {
+				return c.PlayerVolume(ctx, id, int(math.Round(level*100)))
+			})
+		}
 		return
 	}
 	step := deviceStep(level)

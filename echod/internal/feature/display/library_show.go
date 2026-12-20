@@ -62,7 +62,7 @@ func (d *Display) libraryAsked(name string) error {
 	if !ok {
 		return fmt.Errorf("library: no tab %q: choose artists, albums, playlists, tracks, radio, podcasts, audiobooks, favorites, recent, queue or browse", strings.TrimSpace(name))
 	}
-	if _, set := libClient(); !set {
+	if _, set := libClient(); !set && !familyConfigured() {
 		return errLibraryNoMusicAssistant
 	}
 	if m := dashboard.Get().Mode(); m != config.DashboardDrawn && m != config.DashboardTessera {

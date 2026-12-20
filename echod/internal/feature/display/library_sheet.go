@@ -53,11 +53,12 @@ const (
 	libArtist
 	libAlbum
 	libPlaylist
-	libPodcast   // a podcast, opened for its episodes
-	libAudiobook // an audiobook, opened for its chapters
-	libFolder    // a folder of the browse tree
-	libSeries    // a series of audiobooks, opened for its parts
-	libEpisode   // a podcast episode, opened for its details
+	libPodcast    // a podcast, opened for its episodes
+	libAudiobook  // an audiobook, opened for its chapters
+	libFolder     // a folder of the browse tree
+	libSeries     // a series of audiobooks, opened for its parts
+	libEpisode    // a podcast episode, opened for its details
+	libFamilyHome // profile overview, not one of the legacy tabs
 )
 
 // How many items the Continue listening row shows.
@@ -167,6 +168,9 @@ const (
 
 // librarySheet is the library while it is up.
 type librarySheet struct {
+	family       *familyLibrary
+	familyHome   libPage
+	familyHomeOn bool
 	// opening tells one opening of the library from the next: a player looked up for one is not set
 	// on another opened while the lookup took its time.
 	opening uint64
@@ -289,11 +293,17 @@ func (l *librarySheet) current() *libPage {
 	if n := len(l.stack); n > 0 {
 		return &l.stack[n-1]
 	}
+	if l.familyHomeOn {
+		return &l.familyHome
+	}
 	return &l.roots[l.tab]
 }
 
 // byID is the page id, if it is still one of the sheet's.
 func (l *librarySheet) byID(id int64) *libPage {
+	if id != 0 && l.familyHome.id == id {
+		return &l.familyHome
+	}
 	for i := range l.stack {
 		if l.stack[i].id == id {
 			return &l.stack[i]
@@ -487,12 +497,27 @@ func libWord(i int) string {
 // sheet's own; from a card, target is empty and the player is found for entity, the card's media
 // player, or for this device when the card names none.
 func (d *Display) openLibrary(target, entity string, fromCard bool) {
-	d.openLibraryOn(target, entity, fromCard, libArtists)
+	tab := libArtists
+	if familyConfigured() {
+		tab = libFamilyHome
+	}
+	d.openLibraryOn(target, entity, fromCard, tab)
 }
 
 // openLibraryOn is openLibrary on tab. The queue tab needs the player's queue, so from a card it is read
 // once the player is found.
 func (d *Display) openLibraryOn(target, entity string, fromCard bool, tab int) {
+	if familyConfigured() {
+		if f := config.Get().MusicFamily; f.Remember && f.ActiveID != "" {
+			d.familyOpen(tab)
+		} else {
+			d.familyPicker(tab)
+		}
+		return
+	}
+	if tab == libFamilyHome {
+		tab = libArtists
+	}
 	c, set := libClient()
 	// The player and the sheet's entity are Home Assistant entity ids (they can carry a room or a name),
 	// kept out of the log and so out of a diagnostics bundle.
@@ -551,6 +576,10 @@ func (d *Display) libraryViewNow() *libraryView {
 	}
 	v := &libraryView{sheet: *d.dashLibrary}
 	d.mu.Unlock()
+	if v.sheet.family == nil && familyConfigured() || v.sheet.family != nil && !v.sheet.family.picking && !familyMatch(v.sheet.family) {
+		d.familyPicker(v.sheet.familyTab())
+		return d.libraryViewNow()
+	}
 	v.sheet.playing = d.nowPlaying()
 	if p := v.sheet.current(); p.more && !p.loading && d.libNearEnd() {
 		d.libLoad(p.id)
@@ -592,7 +621,14 @@ func (d *Display) libLoad(id int64) {
 	var p libPage
 	ok := false
 	target := ""
+	family := false
 	d.editLibrary(func(n *librarySheet) {
+		if n.family != nil {
+			if n.family.picking || !familyMatch(n.family) {
+				return
+			}
+			c, set, family = n.family.client, true, true
+		}
 		target = n.target
 		pg := n.byID(id)
 		if pg == nil || pg.loading || (pg.loaded && !pg.more && pg.problem == "") {
@@ -609,7 +645,11 @@ func (d *Display) libLoad(id int64) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		if p.what == libQueue {
-			p.queue = libQueueOf(target)
+			if family {
+				p.queue = target
+			} else {
+				p.queue = libQueueOf(target)
+			}
 		}
 		next := p.loaded && len(p.sections) > 0 && libPaged(p.what) // the next of a tab, after what it has
 		sections, more, err := fetchLibPageInto(ctx, c, &p, libLimit(visible))
@@ -624,6 +664,9 @@ func (d *Display) libLoad(id int64) {
 			pg.queue, pg.entry = p.queue, p.entry
 			if err != nil {
 				pg.problem = err.Error()
+				if family {
+					pg.problem = familyWord(musicassistant.ErrorKind(err))
+				}
 				slog.Warn("dashboard music library", "what", pg.what, "err", err)
 				if len(pg.sections) == 0 {
 					pg.sections = sections
@@ -667,6 +710,8 @@ func fetchLibPage(ctx context.Context, c musicassistant.Client, p libPage, limit
 // details and where it was left.
 func fetchLibPageInto(ctx context.Context, c musicassistant.Client, p *libPage, limit int) ([]libSection, bool, error) {
 	switch p.what {
+	case libFamilyHome:
+		return fetchFamilyHome(ctx, c)
 	case libFavorites:
 		// Each kind's favorites, as a search shows what it found: a row of each, the tracks as tracks.
 		kinds := []struct {
@@ -915,6 +960,21 @@ func (d *Display) libraryTap(x, y int) bool {
 	if l == nil || d.r == nil {
 		return false
 	}
+	if l.family == nil && familyConfigured() {
+		d.familyPicker(l.familyTab())
+		return true
+	}
+	if f := l.family; f != nil {
+		if f.picking {
+			z, _, _ := d.r.libraryAt(x, y)
+			d.familyPickerTap(l, z)
+			return true
+		}
+		if !familyMatch(f) {
+			d.familyPicker(l.familyTab())
+			return true
+		}
+	}
 	if l.typing {
 		d.libraryKey(d.r.keyAt(x, y, l.symbols))
 		return true
@@ -932,6 +992,15 @@ func (d *Display) libraryTap(x, y int) bool {
 	}
 	p := l.current()
 	switch z.kind {
+	case libPartFamily:
+		d.familyPicker(l.familyTab())
+	case libPartFamilyHome:
+		var id int64
+		d.editLibrary(func(n *librarySheet) {
+			n.familyHomeOn, n.tab, n.stack = true, libArtists, nil
+			id = n.familyHome.id
+		})
+		d.libReload(id)
 	case libPartDone:
 		d.mu.Lock()
 		d.dashLibrary = nil
@@ -959,6 +1028,7 @@ func (d *Display) libraryTap(x, y int) bool {
 		ask, again := false, false
 		d.editLibrary(func(n *librarySheet) {
 			n.tab, n.stack = tab, nil
+			n.familyHomeOn = false
 			// A tab not yet read, or one that could not be, is asked for; one read is shown as it was
 			// left, and asks for more only as it is scrolled.
 			if tab == libFavorites || tab == libRecent || tab == libQueue {
@@ -990,7 +1060,7 @@ func (d *Display) libraryTap(x, y int) bool {
 			}
 		})
 	case libPartGoSearch:
-		d.editLibrary(func(n *librarySheet) { n.tab, n.stack = libSearch, nil })
+		d.editLibrary(func(n *librarySheet) { n.tab, n.stack = libSearch, nil; n.familyHomeOn = false })
 	case libPartField:
 		d.editLibrary(func(n *librarySheet) {
 			n.typing, n.text, n.shifted, n.symbols = true, n.roots[libSearch].query, false, false
@@ -1067,7 +1137,7 @@ func (d *Display) libraryHold(x, y int) bool {
 	d.mu.Lock()
 	l := d.dashLibrary
 	d.mu.Unlock()
-	if l == nil || d.r == nil || l.typing || l.menu.open || l.target == "" {
+	if l == nil || d.r == nil || l.typing || l.menu.open || l.target == "" || l.family != nil && (l.family.picking || !familyMatch(l.family)) || l.family == nil && familyConfigured() {
 		return false
 	}
 	z, _, _ := d.r.libraryAt(x, y)
@@ -1111,6 +1181,23 @@ func (d *Display) libraryHold(x, y int) bool {
 
 // libMenuChose does what was chosen on the action sheet m.
 func (d *Display) libMenuChose(l *librarySheet, m libMenu, choice int) {
+	if l.family != nil {
+		switch choice {
+		case libMenuFavorite, libMenuUnfavorite:
+			d.familyRequest(l, func(ctx context.Context, c musicassistant.Client) error {
+				return c.SetFavorite(ctx, m.entry, m.kind, choice == libMenuFavorite)
+			}, func() { d.libReload(l.current().id) })
+			return
+		case libMenuMoveNext, libMenuRemove:
+			d.familyRequest(l, func(ctx context.Context, c musicassistant.Client) error {
+				if choice == libMenuRemove {
+					return c.RemoveQueueItem(ctx, m.queue, m.entry.QueueItemID)
+				}
+				return c.MoveNext(ctx, m.queue, m.entry.QueueItemID)
+			}, func() { d.libReload(m.page) })
+			return
+		}
+	}
 	switch choice {
 	case libMenuPlay, libMenuNext, libMenuAdd, libMenuRadio:
 		d.libPlayTapped(l, m.entry, m.kind, false, m.item, libMenuEnqueue[choice])
@@ -1155,6 +1242,12 @@ var libNextTrack = func(target string) {
 // here, so a token whose user may not use it is refused; then the item is moved to play next, which it
 // allows, and Home Assistant skips to it.
 func (d *Display) libPlayFromQueue(l *librarySheet, queue string, e musicassistant.Entry, pos, lit int) {
+	if l.family != nil {
+		d.familyRequest(l, func(ctx context.Context, c musicassistant.Client) error {
+			return c.PlayQueueItem(ctx, queue, e.QueueItemID)
+		}, func() { d.familyLeave(l) })
+		return
+	}
 	c, set := libClient()
 	if !set || l.target == "" || queue == "" || e.QueueItemID == "" {
 		return
@@ -1308,6 +1401,10 @@ var libLeaveAfter = time.AfterFunc
 // is playing (libLeave). A tap that showed nothing was tapped again, and when Music Assistant was slow
 // both plays went through, the first heard for a few seconds before the second replaced it.
 func (d *Display) libPlayTapped(l *librarySheet, e musicassistant.Entry, kind string, shuffle bool, lit int, enqueue string, rest ...musicassistant.Entry) {
+	if l.family != nil {
+		d.familyPlay(l, e, shuffle, enqueue, rest...)
+		return
+	}
 	if l.target == "" || e.URI == "" {
 		return
 	}
@@ -1380,11 +1477,20 @@ var libLast atomic.Pointer[librarySheet]
 // nowPlayingLibraryWord is the word on the Now Playing page's Library button: empty, for no button,
 // without Music Assistant set up or a dashboard the library can be drawn over.
 func nowPlayingLibraryWord() string {
-	if _, set := libClient(); !set {
+	if _, set := libClient(); !set && !familyConfigured() {
 		return ""
 	}
 	if m := dashboard.Get().Mode(); m != config.DashboardDrawn && m != config.DashboardTessera {
 		return ""
+	}
+	if f := config.Get().MusicFamily; f.Enabled {
+		if p, ok := f.Profile(f.ActiveID); ok {
+			name := []rune(p.Name)
+			if len(name) > 10 {
+				return string(name[:9]) + "…"
+			}
+			return p.Name
+		}
 	}
 	return libWord(libWordLibrary)
 }
@@ -1396,6 +1502,14 @@ func nowPlayingLibraryWord() string {
 // queue tab, what plays next, in place of where it was left (the Queue button).
 func (d *Display) reopenLibrary(queue bool) {
 	if !d.openDashboard() {
+		return
+	}
+	if familyConfigured() {
+		tab := libFamilyHome
+		if queue {
+			tab = libQueue
+		}
+		d.openLibraryOn("", "", true, tab)
 		return
 	}
 	last := libLast.Load()

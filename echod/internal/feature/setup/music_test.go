@@ -1,8 +1,13 @@
 package setup
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/HuskerMinion/techo5/echod/internal/config"
@@ -96,5 +101,115 @@ func TestSendspinDelaySaved(t *testing.T) {
 	}
 	if p := post(url.Values{"sendspin_delay": {"0"}}); p != "" || config.Get().Sendspin.DelayMs != 0 {
 		t.Errorf("0 saved %d (%s)", config.Get().Sendspin.DelayMs, p)
+	}
+}
+
+func TestMusicSetupUsesOnlyPeerProfiles(t *testing.T) {
+	config.Use(filepath.Join(t.TempDir(), "state.json"))
+	draw := func() string {
+		w := httptest.NewRecorder()
+		musicSection(context.Background(), w, "session-test")
+		return w.Body.String()
+	}
+	page := draw()
+	if strings.Count(page, `name="matoken"`) != 1 || !strings.Contains(page, `<details open><summary><b>+ `) || !strings.Contains(page, `name="profile_server" type="url"`) || strings.Contains(page, `name="notoken"`) {
+		t.Fatal("first setup must only contain the first profile's token and shared server")
+	}
+	post := func(v url.Values) string { return saveMusic(form(v)) }
+	server := "http://192.168.1.20:8095"
+	if p := post(url.Values{"profile_op": {"save"}, "profile_name": {"Alex"}, "profile_server": {server + "/"}, "matoken": {"first-secret"}}); p != "" {
+		t.Fatal(p)
+	}
+	c := config.Get()
+	if c.MusicAssistant.URL != server || c.MusicAssistant.Token != "" || c.MusicFamily.DefaultID != "" || c.MusicFamily.ActiveID != "" || len(c.MusicFamily.Profiles) != 1 {
+		t.Fatal("first profile is not a peer")
+	}
+	if p := post(url.Values{"profile_op": {"save"}, "profile_name": {"Robin"}, "profile_server": {server}, "matoken": {"second-secret"}}); p != "" {
+		t.Fatal(p)
+	}
+	page = draw()
+	if strings.Count(page, `name="matoken"`) != 3 || strings.Contains(page, "first-secret") || strings.Contains(page, "second-secret") || strings.Contains(page, "Family profiles") || !strings.Contains(page, "Alex") || !strings.Contains(page, "Robin") {
+		t.Fatal("setup must show two peer rows plus the add form without disclosing tokens")
+	}
+	// Device settings must not clear the server or select an account.
+	if p := post(url.Values{"sendspin_delay": {"12"}}); p != "" || config.Get().MusicAssistant.URL != server {
+		t.Fatalf("device-only form changed the server: %s", p)
+	}
+	id := config.Get().MusicFamily.Profiles[0].ID
+	if problem := post(url.Values{"profile_op": {"test"}, "profile_id": {id}, "profile_server": {"https://different.example"}}); problem != musicFamilyWord("server_changed") {
+		t.Fatal("access test allowed a credential to be redirected")
+	}
+	if err := config.Set().Screen().Language("de"); err != nil {
+		t.Fatal(err)
+	}
+	page = draw()
+	for _, want := range []string{"Profile", "Profil hinzufügen", "Profilauswahl", "Zugang testen", "Wiedergabe und Gerätekopplung"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("missing German label %q", want)
+		}
+	}
+	if strings.Contains(page, "Familienprofile") || strings.Contains(page, "Hauptaccount") {
+		t.Fatal("setup uses family or account hierarchy terminology")
+	}
+}
+
+// The inline test is still a protected POST. It returns a result only, never
+// the submitted credential, and doesn't save a first profile or server.
+func TestMusicInlineAccessTestRequiresSessionAndCSRF(t *testing.T) {
+	config.Use(filepath.Join(t.TempDir(), "state.json"))
+	f, cookie := in(t)
+	send := func(withCookie bool, session string) *httptest.ResponseRecorder {
+		v := url.Values{
+			"what": {"music"}, "profile_op": {"test"}, "profile_server": {"ftp://invalid"},
+			"matoken": {"never-return-this-test-token"}, "token": {session},
+		}
+		r := httptest.NewRequest(http.MethodPost, "/setup/save", strings.NewReader(v.Encode()))
+		r.Header.Set("Accept", "application/json")
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if withCookie {
+			r.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		f.serve(w, r)
+		return w
+	}
+	for _, w := range []*httptest.ResponseRecorder{send(false, cookie.Value), send(true, "wrong")} {
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("unprotected test: HTTP %d", w.Code)
+		}
+	}
+	w := send(true, cookie.Value)
+	if w.Code != http.StatusOK || !strings.Contains(w.Header().Get("Content-Type"), "application/json") || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("unexpected test response: HTTP %d", w.Code)
+	}
+	var result struct {
+		OK      bool
+		Message string
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || result.OK || result.Message == "" ||
+		strings.Contains(w.Body.String(), "never-return-this-test-token") {
+		t.Fatal("test response is not a safe failure")
+	}
+	if c := config.Get(); c.MusicAssistant.URL != "" || len(c.MusicFamily.Profiles) != 0 {
+		t.Fatal("test request saved settings")
+	}
+}
+
+func TestRejectedMusicProfileDoesNotStashCredentials(t *testing.T) {
+	var rejected rejectedForms
+	rejected.keep("session", "music", url.Values{
+		"profile_id": {"second-id"}, "music_form": {"profile"},
+		"profile_name": {"Robin"}, "matoken": {"secret"},
+		"profile_server":  {"https://example.test?token=credential"},
+		"profile_confirm": {"yes"},
+	})
+	form, ok := rejected.take("session", formTab("music"))
+	if !ok || form.fields.Get("profile_id") != "second-id" || form.fields.Get("music_form") != "profile" {
+		t.Fatal("profile identity was lost")
+	}
+	for _, key := range []string{"matoken", "profile_server", "profile_confirm"} {
+		if _, ok := form.fields[key]; ok {
+			t.Fatalf("retained protected field %s", key)
+		}
 	}
 }

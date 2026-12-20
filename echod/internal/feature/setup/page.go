@@ -3,6 +3,7 @@ package setup
 import (
 	"context"
 	"crypto/subtle"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
@@ -366,6 +367,26 @@ func (f *Feature) save(w http.ResponseWriter, r *http.Request) {
 		problem = saveBrain(r)
 	case "music":
 		problem = saveMusic(r)
+		if r.PostFormValue("profile_op") == "test" {
+			// Inline access tests use the same authenticated and CSRF-checked
+			// POST route. Only a fixed, localized result is returned; never credentials.
+			if r.Header.Get("Accept") == "application/json" {
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				w.Header().Set("Cache-Control", "no-store")
+				message := problem
+				if message == "" {
+					message = musicFamilyWord("tested")
+				}
+				_ = json.NewEncoder(w).Encode(struct {
+					OK      bool   `json:"ok"`
+					Message string `json:"message"`
+				}{problem == "", message})
+				return
+			}
+			if problem == "" {
+				done = "tested"
+			}
+		}
 	case "streaming":
 		problem = saveStreaming(r)
 	case "bluetooth":

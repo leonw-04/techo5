@@ -228,6 +228,7 @@ func Load(path string) (*Store, error) {
 	st.c.rescaleNightLight()
 	st.announceLang = st.c.moveLanguage()
 	st.c.migrateSlideshowArt()
+	st.c.migrateMusicFamily()
 
 	st.readable = true
 	return st, nil
@@ -240,6 +241,7 @@ func (st *Store) Get() Config {
 	defer st.mu.Unlock()
 
 	c := st.c
+	c.MusicFamily.Profiles = slices.Clone(st.c.MusicFamily.Profiles)
 	c.Wake.Words = slices.Clone(st.c.Wake.Words)
 	c.Alarms.List = slices.Clone(st.c.Alarms.List)
 	for i := range c.Alarms.List {

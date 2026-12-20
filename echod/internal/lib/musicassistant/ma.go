@@ -21,7 +21,9 @@ type Client struct {
 	URL, Token string
 }
 
-var hc = &http.Client{Timeout: 20 * time.Second}
+var hc = &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
+}}
 
 // do runs a command and decodes its result into out, when out is not nil.
 func (c Client) do(ctx context.Context, command string, args map[string]any, out any) error {
@@ -47,19 +49,19 @@ func (c Client) do(ctx context.Context, command string, args map[string]any, out
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusUnauthorized:
-		return errors.New("music assistant refused the token")
+		return ErrAuthentication
 	case http.StatusForbidden:
 		return errForbidden
 	default:
 		// The status only: what the server says about it goes to the chat model and the log otherwise.
-		return fmt.Errorf("music assistant answered %s", resp.Status)
+		return fmt.Errorf("music assistant answered HTTP %d", resp.StatusCode)
 	}
 	if out == nil {
 		return nil
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
 		// What did not fit is for the log; a screen says only that it could not be read.
-		slog.Warn("music assistant: an answer that could not be read", "command", command, "err", err)
+		slog.Warn("music assistant: an answer that could not be read", "command", command)
 		return ErrUnreadable
 	}
 	return nil
@@ -321,7 +323,7 @@ func (c Client) Player(ctx context.Context, own ...string) (PlayerState, error) 
 	if ok {
 		return found, nil
 	}
-	return PlayerState{}, errors.New("music assistant has no player for this device that this token may use; in Music Assistant, add this device to the user's allowed players")
+	return PlayerState{}, ErrNoPlayer
 }
 
 // playerBy is the player among all that is id, or that has it among its outputs, the protocols it is
