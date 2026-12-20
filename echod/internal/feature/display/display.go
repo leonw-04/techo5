@@ -204,6 +204,8 @@ type Display struct {
 	saverBtn, saverHideBtn *esphome.Button
 	// callScreenSel is how a call is drawn: its page, or Hang up over the page (callscreen.go).
 	callScreenSel *esphome.Select
+	// swipeTaken swallows the remaining volume notches of a custom clock swipe until lift.
+	swipeTaken bool
 	// styleSwipeSw is Swipe between clock styles (style_swipe.go).
 	styleSwipeSw *esphome.Switch
 	// volumeSwipeSw is Swipe for volume (volume_swipe.go).
@@ -671,7 +673,8 @@ func build() *Display {
 		OwnFonts: ownFonts, AddFont: d.addOwnFont, RemoveFont: d.removeOwnFont, MaxFont: fonts.MaxOwnFile,
 		Taps: clockTapOptions(), TapNow: clockTapIndex, ChooseTap: func(i int) { setClockTap(d.clockTap, i) }, Places: maxWorld,
 		Swipe: func(on bool) { setStyleSwipe(d.styleSwipeSw, on) }, VolumeSwipe: func(on bool) { setVolumeSwipe(d.volumeSwipeSw, on) },
-		SwipeFaces: swipeFaceOptions, SwipeRotationChanged: d.swipeRotationChanged,
+		ClockSwipes: true,
+		SwipeFaces:  swipeFaceOptions, SwipeRotationChanged: d.swipeRotationChanged,
 		IgnoreRoomLights: d.setRoomLightsIgnored, GlowNow: d.glowSetting, SetGlow: func(v int) { d.setGlow(v, false) },
 		ShowMicOffHere: func() bool { return muteLightSaysIt() }, ShowMicOff: func(on bool) { setMicOffPillSaved(d.micOffSw, on, d.wake) },
 		Calendar: d.lookChoices(),
@@ -726,10 +729,14 @@ func build() *Display {
 	touch.Get().Gestures.Listen(touchHeld(d.gesture))
 	touch.Get().Contacts.Listen(touchHeld(d.panelContact))
 	touch.Get().Landed.Listen(touchHeld(d.fingerLanded))
+	touch.Get().Landed.Listen(touchHeld(d.clockSwipeLanded))
 	touch.Get().Down.Listen(touchHeld(d.fingerDown))
 	touch.Get().Down.Listen(func(down bool) {
 		if !down {
 			d.clearCameraClose()
+			d.mu.Lock()
+			d.swipeTaken = false
+			d.mu.Unlock()
 		}
 	})
 	d.listenPowerKey()
@@ -1434,6 +1441,10 @@ func (d *Display) gesture(g touch.Gesture) {
 	// be able to stop the ring or work the call. So they are looked for before the dialog takes a tap.
 	ringingOrCall := d.ringing(now).any() || phone.Get().State().Phase != phone.Idle
 	d.mu.Lock()
+	if d.swipeTaken && (g.Kind == touch.SwipeUp || g.Kind == touch.SwipeDown) {
+		d.mu.Unlock()
+		return
+	}
 	updateVisible := d.updateShown(now)
 	on := d.on
 	d.touchedAt = now
@@ -1459,7 +1470,7 @@ func (d *Display) gesture(g touch.Gesture) {
 	}
 	// A finger that swipes or drags is not pressing what it came down on (press.go).
 	switch g.Kind {
-	case touch.SwipeUp, touch.SwipeDown, touch.SwipeLeft, touch.SwipeRight:
+	case touch.SwipeUp, touch.SwipeDown, touch.SwipeLeft, touch.SwipeRight, touch.SwipeDiagonal:
 		if d.pressClear() {
 			d.wake()
 		}
@@ -1953,6 +1964,9 @@ func (d *Display) gesture(g touch.Gesture) {
 	if d.addonCardGesture(g) {
 		return
 	}
+	if d.clockSwipe(g) {
+		return
+	}
 	// An add-on home face: edge swipes keep opening the sheet, drawer and dashboard as on the clock;
 	// taps on clock overlays drawn over the face (weather alert badge, running timers, music strip)
 	// keep acting on them; taps on the face go to the add-on's blocks and do nothing elsewhere;
@@ -2254,10 +2268,7 @@ func (d *Display) gesture(g touch.Gesture) {
 		// From the right edge it brings the drawer in, on the tab it was last on; across the clock it is
 		// the next clock style.
 		if d.r != nil && g.X >= d.r.w-d.r.drawerEdge() {
-			d.mu.Lock()
-			tab := d.drawerTab
-			d.mu.Unlock()
-			d.openDrawer(tab)
+			d.openDrawerOver()
 			return
 		}
 		if d.saverSwipe(+1) {
@@ -2277,10 +2288,7 @@ func (d *Display) gesture(g touch.Gesture) {
 	case touch.SwipeDown:
 		// From the top edge it is the sheet; anywhere else it is the volume, while Swipe for volume is on.
 		if g.Y < topEdge {
-			d.mu.Lock()
-			d.openedBy = image.Pt(g.X, g.Y)
-			d.mu.Unlock()
-			d.askFirst(func() { d.showSheet(true) })
+			d.swipeSettings(g)
 			return
 		}
 		d.pageSwipeVolume(-1)

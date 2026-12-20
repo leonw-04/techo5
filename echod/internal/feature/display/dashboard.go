@@ -25,6 +25,10 @@ import (
 // the settings, in from the right the drawer, so a dashboard that is the home page does not lock
 // anybody out of the rest.
 const (
+	// libraryOnly shares the drawn page's touch handling and timeout, without
+	// starting a dashboard, fetching tiles or changing the configured mode.
+	libraryOnly config.DashboardMode = "library"
+
 	// dashAway is how long the clock stays up when the dashboard is the idle page and somebody put
 	// it away.
 	dashAway = 2 * time.Minute
@@ -185,6 +189,7 @@ func (d *Display) dashScene(s *scene, sheetOrDrawer bool) {
 	if !d.dash {
 		d.dashNight = false
 	}
+	standalone := d.dash && d.dashLibrary != nil && d.dashLibrary.standalone
 	asked, overNight := d.dash, !holding && d.dash && d.dashNight
 	// Under the red night clock a dashboard is not seen: one not opened from the night screen is put
 	// by rather than fetched and redrawn all night for nobody.
@@ -196,6 +201,9 @@ func (d *Display) dashScene(s *scene, sheetOrDrawer bool) {
 		f.ClearOverride()
 	}
 	mode := f.ActiveMode()
+	if standalone {
+		mode = libraryOnly
+	}
 
 	want := mode != config.DashboardOff && s.phase == "idle" && !sheetOrDrawer && !hidden &&
 		!s.showCamera && !s.showWeather && !s.showRadar && !s.showCalendar && !s.showDeck && s.custom.name == "" && !s.showWifi && !s.bt.Pairing &&
@@ -223,6 +231,9 @@ func (d *Display) dashScene(s *scene, sheetOrDrawer bool) {
 	if want && mode == config.DashboardTessera {
 		d.tessScene(s)
 		d.tessSheetViews(s)
+	}
+	if want && mode == libraryOnly {
+		s.dashLibrary = d.libraryViewNow()
 	}
 	if want && mode == config.DashboardDrawn {
 		s.drawn = f.Drawn(d.r.w)
@@ -267,12 +278,19 @@ func (d *Display) dashScene(s *scene, sheetOrDrawer bool) {
 	// tap is drawn over the page (overDashboard): with holds on, a slow press on it would be a hold
 	// and a release, which it does not answer, and which the page under it would.
 	// The Tessera page's long press opens the same sheets.
-	sheeted := want && (mode == config.DashboardDrawn || mode == config.DashboardTessera)
+	sheeted := want && (mode == config.DashboardDrawn || mode == config.DashboardTessera || mode == libraryOnly)
 	holds := sheeted && !over && !s.showDrawer
 	holdsChanged := holds != d.dashHolds
 	d.dashHolds = holds
 	if !sheeted {
-		d.dashColor, d.dashMedia, d.dashClimate, d.dashFan, d.dashLibrary, d.dashVacuum = nil, nil, nil, nil, nil, nil
+		d.dashColor, d.dashMedia, d.dashClimate, d.dashFan, d.dashVacuum = nil, nil, nil, nil, nil
+		// A clock swipe can open the library while the previous frame is being prepared.
+		// Leave that new opening for the next frame to see.
+		if d.dashLibrary == nil || !d.dashLibrary.standalone || !d.dash {
+			d.dashLibrary = nil
+		} else if standalone {
+			d.dash, d.dashLibrary = false, nil
+		}
 		// Only the sheet looked at: one opened since (an alarm going off this moment) is the next
 		// frame's to judge.
 		if !keepAlarm && d.dashAlarm == looked {
@@ -342,10 +360,14 @@ func (d *Display) dashGesture(g touch.Gesture) {
 	}
 	d.mu.Lock()
 	d.dashTouched = time.Now()
+	standalone := d.dashLibrary != nil && d.dashLibrary.standalone
 	d.mu.Unlock()
 	edge := d.r.drawerEdge()
 	f := dashboard.Get()
 	mode := f.ActiveMode()
+	if standalone {
+		mode = libraryOnly
+	}
 	streamed := mode == config.DashboardStreamed
 	tess := mode == config.DashboardTessera
 	// While the keyboard is over the streamed page, only its taps count: a finger moving on it is not
@@ -490,7 +512,7 @@ func (d *Display) tileHeld() {
 	d.wake()
 }
 
-// openDrawerOver brings the drawer in over the dashboard, on the tab it was last on.
+// openDrawerOver brings the drawer in over the current page, on the tab it was last on.
 func (d *Display) openDrawerOver() {
 	d.mu.Lock()
 	tab := d.drawerTab
@@ -572,6 +594,10 @@ func (r *renderer) drawnDashboard(s scene) {
 // dashboardPage draws the dashboard over the whole panel.
 func (r *renderer) dashboardPage(s scene) {
 	switch s.dashMode {
+	case libraryOnly:
+		fillCanvas(r.dst, walnut)
+		r.librarySheet(s.dashLibrary, dashboard.Theme{})
+		return
 	case config.DashboardDrawn:
 		r.drawnDashboard(s)
 		return

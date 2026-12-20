@@ -103,6 +103,8 @@ type ScreenChoices struct {
 	// Places is how many of the World style's places the screen has room for.
 	Places int
 
+	// ClockSwipes offers custom actions on displays with the Show's navigation.
+	ClockSwipes bool
 	// Swipe sets Swipe between clock styles, telling Home Assistant.
 	Swipe func(bool)
 	// SwipeFaces lists the built-in clock styles and installed add-on home faces in their default
@@ -352,6 +354,9 @@ func screenSection(w http.ResponseWriter, token string) {
 	}
 	fmt.Fprintf(w, `<p><label><input type="checkbox" name="volumeswipe" value="yes" style="width:auto"%s> %s</label></p>`,
 		volume, tr("web_screen_swipe_volume"))
+	if s.ClockSwipes {
+		clockSwipeControls(w)
+	}
 	if len(s.Taps) > 0 {
 		fmt.Fprintf(w, `<label for="clocktap">%s</label><select id="clocktap" name="clocktap">`, tr("web_screen_tap_on_clock"))
 		now := s.TapNow()
@@ -970,6 +975,11 @@ func saveScreen(r *http.Request) string {
 		// Refuse an empty rotation so saving cannot silently leave swipe and auto-cycle dead.
 		if len(faces) > 0 && len(swipeExclude) >= len(faces) {
 			return tr("web_screen_swipe_faces_empty")
+		}
+	}
+	if s.ClockSwipes {
+		if problem := saveClockSwipes(r); problem != "" {
+			return problem
 		}
 	}
 	if byName {

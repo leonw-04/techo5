@@ -170,6 +170,8 @@ type librarySheet struct {
 	// opening tells one opening of the library from the next: a player looked up for one is not set
 	// on another opened while the lookup took its time.
 	opening uint64
+	// standalone is the clock's shortcut. Done goes back to the clock, with no dashboard underneath.
+	standalone bool
 	// target is the player music goes to, Music Assistant's; empty when there is none, or while
 	// finding says it is still being looked for.
 	target  string
@@ -493,6 +495,16 @@ func (d *Display) openLibrary(target, entity string, fromCard bool) {
 // openLibraryOn is openLibrary on tab. The queue tab needs the player's queue, so from a card it is read
 // once the player is found.
 func (d *Display) openLibraryOn(target, entity string, fromCard bool, tab int) {
+	d.startLibrary(target, entity, fromCard, tab, false)
+}
+
+// openClockLibrary uses this device's player, as a card naming no player does.
+// The library has its own setup hint when Music Assistant is missing.
+func (d *Display) openClockLibrary() {
+	d.startLibrary("", "", true, libArtists, true)
+}
+
+func (d *Display) startLibrary(target, entity string, fromCard bool, tab int, standalone bool) {
 	c, set := libClient()
 	// The player and the sheet's entity are Home Assistant entity ids (they can carry a room or a name),
 	// kept out of the log and so out of a diagnostics bundle.
@@ -504,6 +516,10 @@ func (d *Display) openLibraryOn(target, entity string, fromCard bool, tab int) {
 	libPics.setChanged(d.wake)
 	d.mu.Lock()
 	d.dashMedia = nil // the library is over the page in its place, and Done puts both away
+	if standalone {
+		l.standalone = true
+		d.dash, d.dashHeld, d.dashTouched, d.dashNight = true, false, time.Now(), false
+	}
 	d.dashLibrary = l
 	d.mu.Unlock()
 	d.wake()
@@ -933,6 +949,10 @@ func (d *Display) libraryTap(x, y int) bool {
 	p := l.current()
 	switch z.kind {
 	case libPartDone:
+		if l.standalone {
+			d.closeDashboard()
+			return true
+		}
 		d.mu.Lock()
 		d.dashLibrary = nil
 		d.mu.Unlock()
@@ -1351,6 +1371,9 @@ func (d *Display) libLeave(target, from string) {
 		return
 	}
 	d.dashLibrary = nil
+	if l.standalone {
+		d.dash = false
+	}
 	if own {
 		// Kept as it was left, for the Now Playing page's Library button to come back to.
 		libLast.Store(l)
@@ -1410,6 +1433,7 @@ func (d *Display) reopenLibrary(queue bool) {
 	}
 	slog.Info("dashboard music library from now playing", "back", true, "queue", queue)
 	l := *last
+	l.standalone = false // Reopened over the dashboard by Now Playing.
 	l.opening = libOpenings.Add(1)
 	l.menu, l.typing, l.drag, l.lit = libMenu{}, false, libDrag{}, -1
 	l.stack = slices.Clone(l.stack)

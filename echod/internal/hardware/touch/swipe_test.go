@@ -15,6 +15,10 @@ import (
 // drawn is what one finger along pts (frame pixels, a few apart) comes to, from down to lift. The
 // panel's raw frame is the device's (rawFrame in its test file).
 func drawn(pts []image.Point) []Kind {
+	return drawnWithDiagonal(pts, false)
+}
+
+func drawnWithDiagonal(pts []image.Point, allow bool) []Kind {
 	abs := func(code uint16, v int32) input.Event { return input.Event{Type: input.EvAbs, Code: code, Value: v} }
 	syn := input.Event{Type: input.EvSyn, Code: synReport}
 	rawW, rawH, toRaw := rawFrame()
@@ -28,6 +32,9 @@ func drawn(pts []image.Point) []Kind {
 	}
 	events = append(events, abs(absMTTrackingID, -1), input.Event{Type: input.EvKey, Code: btnTouch, Value: 0}, syn)
 	s := &Screen{rawW: rawW, rawH: rawH}
+	if allow {
+		s.Landed.Listen(func(Point) { s.AllowDiagonal() })
+	}
 	var mu sync.Mutex
 	var got []Kind
 	s.Gestures.Listen(func(g Gesture) { mu.Lock(); got = append(got, g.Kind); mu.Unlock() })
@@ -115,5 +122,22 @@ func checkSwipeDirections(t *testing.T) {
 			count(got, SwipeRight) != c.rght || count(got, Tap) != c.tap || len(got) != c.up+c.down+c.left+c.rght+c.tap {
 			t.Errorf("%s: got %v, want %d up, %d down, %d left, %d right, %d tap", c.name, got, c.up, c.down, c.left, c.rght, c.tap)
 		}
+	}
+}
+
+func TestDiagonalSwipeRequiresOptIn(t *testing.T) {
+	start := image.Pt(2, 2)
+	pts := path(start, image.Pt(160, 160))
+	if got := drawn(pts); len(got) != 0 {
+		t.Errorf("unbound diagonal: %v", got)
+	}
+	if got := drawnWithDiagonal(pts, true); len(got) != 1 || got[0] != SwipeDiagonal {
+		t.Errorf("bound diagonal: %v", got)
+	}
+	if got := drawnWithDiagonal(path(start, image.Pt(35, 35)), true); count(got, SwipeDiagonal) != 0 {
+		t.Errorf("short move triggered a swipe: %v", got)
+	}
+	if got := drawnWithDiagonal(path(start, image.Pt(200, 20)), true); len(got) != 1 || got[0] != SwipeRight {
+		t.Errorf("horizontal swipe changed: %v", got)
 	}
 }

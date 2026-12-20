@@ -1219,6 +1219,18 @@ other Shows don't have the switches.
   Pip-Boy, Amber terminal, Matrix, Blueprint and Game Boy were taken out in v1.6.9, being hard to read
   on some screens: a screen that wore Pip-Boy, Amber terminal or Matrix wears Control room, Blueprint
   Prairie, and Game Boy Big and plain.
+- **Clock swipes** (setup page, **Screen** tab, Show and Panel) lets you open the Music Assistant
+  library directly from the clock. Set up **Music Assistant** under **Sound**, choose **Music library**
+  for **Swipe left**, save, then swipe left across the middle of the clock. To replace the dashboard
+  gesture instead, set **From the left edge →** and swipe right from that edge. Neither needs a
+  dashboard. The library uses this device's player. **Done** returns to the clock.
+  - Choose a separate action for each of the four directions across the clock, each swipe inward
+    from an edge and each corner. A corner with an action takes priority over both adjoining edges
+    and accepts diagonal swipes too. Leave a corner on **Default** to use the edge gesture there.
+  - **Default** keeps the usual behavior, including the clock style and volume switches below.
+    **Off** ignores the gesture. You can also open **Dashboard**, **Drawer**, **Deck** or **Settings**.
+    Dashboard and Deck need to be set up first. Settings still asks for the PIN if required.
+  - These choices apply only on the clock. Other pages and the photo screensaver keep their gestures.
 - **Swipe between clock styles**: on by default. Turn it off (setup page, Screen, or the
   switch in Home Assistant) so a swipe across the clock leaves its style alone. It's off whenever
   **Tap on the clock** is *Nothing*, too.

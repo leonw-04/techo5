@@ -68,11 +68,12 @@ const (
 type Kind string
 
 const (
-	Tap        Kind = "tap"
-	SwipeUp    Kind = "swipe_up"   // reported per notch while the finger moves
-	SwipeDown  Kind = "swipe_down" // likewise
-	SwipeLeft  Kind = "swipe_left" // reported once, at release
-	SwipeRight Kind = "swipe_right"
+	Tap           Kind = "tap"
+	SwipeUp       Kind = "swipe_up"   // reported per notch while the finger moves
+	SwipeDown     Kind = "swipe_down" // likewise
+	SwipeLeft     Kind = "swipe_left" // reported once, at release
+	SwipeRight    Kind = "swipe_right"
+	SwipeDiagonal Kind = "swipe_diagonal" // only for a contact that opted in (AllowDiagonal)
 
 	// Hold, Drag and Release follow one finger that stayed put for holdAfter, on a device with
 	// holdGestures: Hold once, Drag as it moves, Release where it lifts. No tap or swipe comes from
@@ -179,6 +180,16 @@ func (s *Screen) Unfollow() {
 	}
 }
 
+// AllowDiagonal lets a Landed listener accept a diagonal swipe from this starting point.
+// It leaves taps, holds, horizontal swipes and vertical notches alone.
+func (s *Screen) AllowDiagonal() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cur != nil {
+		s.cur.diagonal = true
+	}
+}
+
 // SetFollow turns follow mode on or off: while on, a finger that moves is reported as Hold where it
 // started, Drag as it goes and Release where it lifts, at once and without waiting to be held. A dial
 // on the screen wants that; a finger that does not move is still a tap.
@@ -227,6 +238,7 @@ type finger struct {
 	at           time.Time
 	notched      int  // steps already reported along the vertical travel
 	axis         axis // the direction it settled on (settle)
+	diagonal     bool // report an otherwise discarded slant on release
 	swiped       bool // a notch went out, so this is not a tap
 	seenX, seenY bool
 	held         bool        // it became a hold: Drag and Release follow
@@ -808,7 +820,8 @@ func (s *Screen) moved(f *finger) {
 // lift is the finger leaving: a tap if it barely moved and did not stay, a horizontal swipe if it
 // settled sideways or on a slant and is clearly sideways where it lifts, nothing otherwise (its
 // vertical notches already went out). A slant is let through so that a swipe which starts at an
-// angle and then goes sideways is not lost; one settled up or down never is a sideways swipe.
+// angle and then goes sideways is not lost. An opted-in corner also accepts a diagonal that
+// travels a swipe's length with at least half that much on each axis. Neither takes a vertical swipe.
 func (s *Screen) lift(f *finger) {
 	if f.sx < 0 {
 		return
@@ -828,6 +841,7 @@ func (s *Screen) lift(f *finger) {
 	s.mu.Lock()
 	settle(f, dx, dy)
 	sideways := f.axis == horizontal || f.axis == slanted
+	diagonal := f.diagonal && f.axis != vertical
 	s.mu.Unlock()
 	held := time.Since(f.at)
 	switch {
@@ -843,6 +857,8 @@ func (s *Screen) lift(f *finger) {
 			k = SwipeLeft
 		}
 		s.Gestures.Emit(Gesture{Kind: k, X: x0, Y: y0})
+	case diagonal && !f.swiped && min(abs(dx), abs(dy)) >= swipeMin/2 && dx*dx+dy*dy >= swipeMin*swipeMin:
+		s.Gestures.Emit(Gesture{Kind: SwipeDiagonal, X: x0, Y: y0})
 	}
 }
 

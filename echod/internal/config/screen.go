@@ -241,6 +241,9 @@ type Screen struct {
 	// that is talked to.
 	ClockTap string `json:"clock_tap,omitempty"`
 
+	// ClockSwipes overrides individual gestures on the clock. Empty actions keep the usual behavior.
+	ClockSwipes ClockSwipes `json:"clock_swipes,omitzero"`
+
 	// NoStyleSwipe stops a swipe left or right across the clock from turning its style (on unless
 	// this is set; display/style_swipe.go).
 	NoStyleSwipe bool `json:"no_style_swipe,omitempty"`
@@ -271,6 +274,34 @@ type Screen struct {
 	// 0 for the device's own (display.textSize). The boxes they sit in keep their size.
 	TextSize int `json:"text_size,omitempty"`
 }
+
+// ClockSwipes distinguishes a direction across the clock from a swipe in from an edge or corner.
+type ClockSwipes struct {
+	Left        SwipeAction `json:"left,omitempty"`
+	Right       SwipeAction `json:"right,omitempty"`
+	Up          SwipeAction `json:"up,omitempty"`
+	Down        SwipeAction `json:"down,omitempty"`
+	FromLeft    SwipeAction `json:"from_left,omitempty"`
+	FromRight   SwipeAction `json:"from_right,omitempty"`
+	FromTop     SwipeAction `json:"from_top,omitempty"`
+	FromBottom  SwipeAction `json:"from_bottom,omitempty"`
+	TopLeft     SwipeAction `json:"top_left,omitempty"`
+	TopRight    SwipeAction `json:"top_right,omitempty"`
+	BottomLeft  SwipeAction `json:"bottom_left,omitempty"`
+	BottomRight SwipeAction `json:"bottom_right,omitempty"`
+}
+
+type SwipeAction string
+
+const (
+	SwipeDefault   SwipeAction = ""
+	SwipeLibrary   SwipeAction = "library"
+	SwipeDashboard SwipeAction = "dashboard"
+	SwipeDrawer    SwipeAction = "drawer"
+	SwipeDeck      SwipeAction = "deck"
+	SwipeSettings  SwipeAction = "settings"
+	SwipeOff       SwipeAction = "off"
+)
 
 // ClassicSwipeKey stands for the classic clock face ("") in SwipeOrder and SwipeExclude so every
 // entry in JSON and on the setup page is non-empty.
@@ -601,6 +632,10 @@ func (w ScreenWriter) CameraDotWatchedOnly(v bool) error {
 
 func (w ScreenWriter) NoIdleRing(v bool) error {
 	return w.st.Update(func(c *Config) { c.Screen.NoIdleRing = v })
+}
+
+func (w ScreenWriter) ClockSwipes(v ClockSwipes) error {
+	return w.st.Update(func(c *Config) { c.Screen.ClockSwipes = v })
 }
 
 func (w ScreenWriter) NoStyleSwipe(v bool) error {
