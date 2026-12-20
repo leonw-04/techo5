@@ -68,7 +68,7 @@ func TestEveryCardSaysWhereItStands(t *testing.T) {
 	for name, want := range map[string]string{
 		"house":    "On · house word set",
 		"brain":    "Home Assistant · web search on",
-		"music":    "Set up",
+		"music":    "1 profile",
 		"remote":   "Off",
 		"name":     deviceName(),
 		"calendar": "Family",

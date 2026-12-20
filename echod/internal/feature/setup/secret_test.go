@@ -69,11 +69,17 @@ func saveFakeSecrets(t *testing.T) {
 	config.Use(filepath.Join(t.TempDir(), "state.json"))
 	nowhere := "http://127.0.0.1:9"
 	music, talk := fakeSecrets["Music Assistant's token"], fakeSecrets["the cameras' talk password"]
+	mw := config.Set().MusicAssistant()
+	if err := mw.SaveProfileAt("", "Listener", "", music, nowhere); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw.SelectProfile(config.Get().MusicFamily.Profiles[0].ID); err != nil {
+		t.Fatal(err)
+	}
 	for what, err := range map[string]error{
 		"brain":     config.Set().Brain().SetKey(fakeSecrets["the voice assistant's key"]),
 		"realtime":  config.Set().Realtime().SetKey(fakeSecrets["realtime voice's key"]),
 		"mcp":       config.Set().Realtime().SetMCPToken(fakeSecrets["realtime voice's token"]),
-		"music":     config.Set().MusicAssistant().Server(nowhere, &music),
 		"reolink":   config.Set().Home().Reolink(config.Reolink{Base: "http://192.168.1.30", User: "admin", Pass: fakeSecrets["the Reolink password"]}),
 		"talkback":  config.Set().TalkBack().Save("admin", &talk, nil),
 		"camstream": config.Set().CamStream().Login("recorder", fakeSecrets["the camera stream's password"]),

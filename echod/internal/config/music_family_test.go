@@ -28,7 +28,7 @@ func TestMusicFamilyMigrationAndLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	c = st.Get()
-	if len(c.MusicFamily.Profiles) != 3 || c.MusicFamily.Remember {
+	if len(c.MusicFamily.Profiles) != 3 || !c.MusicFamily.Remember || c.MusicFamily.DefaultID != "" {
 		t.Fatal("profile list or policy incorrect")
 	}
 	mama, child := c.MusicFamily.Profiles[1].ID, c.MusicFamily.Profiles[2].ID
@@ -92,5 +92,69 @@ func TestMusicFamilyMigrationAndLifecycle(t *testing.T) {
 	}
 	if info.Mode().Perm() != 0600 {
 		t.Fatal("configuration is not owner-only")
+	}
+}
+
+func TestMusicProfilesFirstSetupAndEqualPeers(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	st, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := st.Set().MusicAssistant()
+	const server = "https://ma.example"
+	if err := w.SaveProfileAt("", "Alex", "blue", "", server); err == nil {
+		t.Fatal("accepted a first profile without credentials")
+	}
+	if c := st.Get(); c.MusicAssistant.URL != "" || len(c.MusicFamily.Profiles) != 0 {
+		t.Fatal("failed profile creation changed settings")
+	}
+	if err := w.SaveProfileAt("", "Alex", "blue", "first-token", server); err != nil {
+		t.Fatal(err)
+	}
+	c := st.Get()
+	if c.MusicAssistant.URL != server || c.MusicAssistant.Token != "" || c.MusicFamily.ActiveID != "" || c.MusicFamily.DefaultID != "" || c.MusicFamily.Remember || len(c.MusicFamily.Profiles) != 1 {
+		t.Fatal("first profile received special treatment")
+	}
+	first := c.MusicFamily.Profiles[0].ID
+	if err := w.SaveProfileAt("", "Sam", "green", "second-token", server); err != nil {
+		t.Fatal(err)
+	}
+	c = st.Get()
+	if len(c.MusicFamily.Profiles) != 2 || c.MusicFamily.DefaultID != "" || c.MusicFamily.ActiveID != "" {
+		t.Fatal("profiles are not peers")
+	}
+	second := c.MusicFamily.Profiles[1].ID
+	if err := w.SelectProfile(second); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.FamilyPolicy("", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.SaveProfileAt("", "Robin", "", "third-token", server); err != nil {
+		t.Fatal(err)
+	}
+	c = st.Get()
+	if !c.MusicFamily.Remember || c.MusicFamily.ActiveID != second || c.MusicAssistant.Token != "second-token" || c.MusicFamily.DefaultID != "" {
+		t.Fatal("adding a profile changed the selection policy")
+	}
+	if err := w.SaveProfileAt(first, "Alex", "blue", "", "https://other.example"); err == nil {
+		t.Fatal("retargeted an existing profile")
+	}
+	if err := w.SaveProfileAt("", "Another", "", "new-token", "https://other.example"); err == nil {
+		t.Fatal("changed the server while profiles exist")
+	}
+	if err := w.SaveProfileAt(first, "Alex updated", "", "", server); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := st.Get().MusicFamily.Profile(first); p.Name != "Alex updated" || p.Token != "first-token" {
+		t.Fatal("profile edit lost credentials")
+	}
+	st, err = Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := st.Get(); c.MusicFamily.ActiveID != second || len(c.MusicFamily.Profiles) != 3 || !c.MusicFamily.Remember {
+		t.Fatal("profile setup did not persist")
 	}
 }

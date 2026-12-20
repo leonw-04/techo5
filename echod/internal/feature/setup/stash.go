@@ -27,7 +27,7 @@ const stashFor = 10 * time.Minute
 // them is checked to be here, TestEveryPasswordFieldIsLeftOutOfTheStash), the page's own token, and the
 // boxes that say a danger is understood, which are ticked again on purpose.
 var stashSecret = map[string]bool{
-	"token": true, "what": true, "understood": true, "nocheck": true,
+	"token": true, "what": true, "understood": true, "nocheck": true, "profile_confirm": true,
 	"key": true, "pass": true, "password": true, "passphrase": true, "pin": true, "matoken": true, "mcp": true, "bearer": true,
 }
 
@@ -35,9 +35,10 @@ var stashSecret = map[string]bool{
 // it, and the page never shows it again once it is saved.
 var stashSecretIn = map[string]map[string]bool{
 	"calendar": {"url": true},
-	"house":    {"word": true},  // the key the house's devices sign with
-	"ownca":    {"pem": true},   // refused, it may be because a private key was pasted with it
-	"webtls":   {"chain": true}, // the same: the key goes in the other box, which is never kept (stashSecret: key)
+	"music":    {"url": true, "profile_server": true}, // a rejected URL could contain credentials
+	"house":    {"word": true},                        // the key the house's devices sign with
+	"ownca":    {"pem": true},                         // refused, it may be because a private key was pasted with it
+	"webtls":   {"chain": true},                       // the same: the key goes in the other box, which is never kept (stashSecret: key)
 	// The address of an entry of the owner's own may hold a token in its query, which the page never
 	// shows (update.MaskAddress).
 	"addon-own-look": {"url": true},

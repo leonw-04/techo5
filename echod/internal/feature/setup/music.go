@@ -23,44 +23,29 @@ import (
 	"github.com/HuskerMinion/techo5/echod/internal/lib/musicassistant"
 )
 
-// musicSection is the Music Assistant server the voice assistant asks for songs, artists, albums and
-// playlists (config.MusicAssistant). The token is never shown: it is written, or left alone.
-func musicSection(ctx context.Context, w http.ResponseWriter, token string) {
+// musicSection separates user credentials from the shared Sendspin device settings.
+// Each profile owns its own token, including the first one.
+func musicSection(_ context.Context, w http.ResponseWriter, token string) {
 	cfg := config.Get()
-	m := cfg.MusicAssistant
+	delay := sendspin.Get().Delay()
+	sectionOpen(w, "music", "Music Assistant", musicProfileSummary(cfg, delay)...)
+	musicFamilySection(w, token, cfg)
+
+	fmt.Fprintf(w, `<details><summary>%s</summary><div class="body">
+ <form method="post" action="/setup/save">`, musicFamilyWord("device"))
+	hidden(w, token, "music")
+	fmt.Fprint(w, `<input type="hidden" name="music_form" value="device">`)
+	fmt.Fprintf(w, `<label for="sdelay">%s</label>
+ <input id="sdelay" name="sendspin_delay" type="number" inputmode="numeric" min="0" max="%d" step="1" value="%d">
+ <p class="note">%s</p><p><button type="submit">%s</button></p></form>`,
+		trf("web_music_delay_d", config.MaxSendspinDelayMs), config.MaxSendspinDelayMs, delay, tr("web_music_delay_note"), tr("web_save"))
 	var addrs []string
 	for _, ip := range metrics.Addresses() {
 		addrs = append(addrs, ip.String())
 	}
-	sectionOpen(w, "music", "Music Assistant", musicSummary(m, sendspin.Get().Delay())...)
-	fmt.Fprint(w, `<form method="post" action="/setup/save">`)
-	hidden(w, token, "music")
-	var a musicAnswer
-	if m.Set() {
-		// Asked through a lookup (lookup.go), so a Music Assistant that is slow or down does not hold
-		// the tab up on every draw.
-		got, ok := musicLookup.get(waitFor(ctx, w), lookupKey(m.URL, m.Token), func(ctx context.Context) musicAnswer { return askMusic(ctx, m) })
-		if a = got; !ok {
-			a = musicAnswer{status: tr("web_music_still_asking"), perr: errors.New(tr("web_music_not_answered_yet"))}
-		}
-		fmt.Fprintf(w, `<p style="margin-top:0"><b>%s</b> %s</p>`, tr("web_music_now"), html.EscapeString(a.status))
-	}
-	fmt.Fprintf(w, `<p class="note" style="margin-top:0">%s</p>
-	 <label for="maurl">%s</label>
-	 <input id="maurl" name="url" type="url" inputmode="url" value="%s" placeholder="http://192.168.1.20:8095" autocomplete="off">
-	 %s`,
-		trf("web_music_intro_s", html.EscapeString(strings.Join(addrs, ", "))), tr("web_music_address"), html.EscapeString(m.URL),
-		musicLegacyToken(cfg))
-	if m.Set() && !cfg.MusicFamily.Enabled {
-		sourceField(w, m, a.providers, a.perr)
-	}
-	fmt.Fprintf(w, `<label for="sdelay">%s</label>
-	 <input id="sdelay" name="sendspin_delay" type="number" inputmode="numeric" min="0" max="%d" step="1" value="%d">
-	 <p class="note">%s</p>`,
-		trf("web_music_delay_d", config.MaxSendspinDelayMs), config.MaxSendspinDelayMs, sendspin.Get().Delay(), tr("web_music_delay_note"))
-	fmt.Fprintf(w, `<p><button type="submit">%s</button></p></form>`, tr("web_save"))
-	musicFamilySection(w, token, cfg)
+	fmt.Fprintf(w, `<p class="note">%s</p>`, html.EscapeString(fmt.Sprintf(musicFamilyWord("discovery"), strings.Join(addrs, ", "))))
 	pairingToken(w, sendspin.PairingToken())
+	fmt.Fprint(w, "</div></details>")
 	sectionClose(w)
 }
 
@@ -90,19 +75,19 @@ func pairingToken(w http.ResponseWriter, tok string) {
 	fmt.Fprint(w, `</div></details>`)
 }
 
-// musicSummary is the line on the shut card: whether a Music Assistant is set, and the playback delay
-// when there is one. What Music Assistant says of itself is asked later, and not waited for here; the
-// token is never said.
-func musicSummary(m config.MusicAssistant, delayMs int) []string {
-	var out []string
-	switch {
-	case m.URL == "":
-		return []string{tr("web_music_sum_not_set_up")}
-	case m.Token == "":
-		out = append(out, tr("web_music_sum_no_token"))
+// The setup card reports the number of profiles, not whether one happens to
+// be selected on the touchscreen right now.
+func musicProfileSummary(cfg config.Config, delayMs int) []string {
+	var status string
+	switch n := len(cfg.MusicFamily.Profiles); {
+	case n == 0:
+		status = musicFamilyWord("empty")
+	case n == 1:
+		status = musicFamilyWord("one")
 	default:
-		out = append(out, tr("web_music_sum_set_up"))
+		status = fmt.Sprintf(musicFamilyWord("count"), n)
 	}
+	out := []string{status}
 	if delayMs > 0 {
 		out = append(out, trf("web_music_sum_delay_d", delayMs))
 	}
@@ -174,23 +159,32 @@ func sourceOK(v string) bool {
 	return true
 }
 
+// musicAddress validates the shared base URL without putting a user-supplied
+// credential or URL in an error message.
+func musicAddress(raw string) (string, string) {
+	addr := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if addr != "" {
+		u, err := url.Parse(addr)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
+			return "", tr("web_music_bad_address")
+		}
+		if u.User != nil {
+			return "", tr("web_music_address_has_user")
+		}
+	}
+	return addr, ""
+}
+
 func saveMusic(r *http.Request) string {
 	if r.PostFormValue("profile_op") != "" {
 		return saveMusicFamily(r)
 	}
-	addr := strings.TrimRight(strings.TrimSpace(r.PostFormValue("url")), "/")
-	if addr != "" {
-		u, err := url.Parse(addr)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return tr("web_music_bad_address")
-		}
-		if u.RawQuery != "" || u.Fragment != "" {
-			return tr("web_music_bad_address")
-		}
-		if u.User != nil {
-			return tr("web_music_address_has_user")
-		}
+	addr, problem := musicAddress(r.PostFormValue("url"))
+	if problem != "" {
+		return problem
 	}
+	// A device-only form does not carry the shared server address.
+	_, hasAddress := r.PostForm["url"]
 	// The source is checked before anything is saved, so a refused form saves none of it.
 	src, hasSource := "", false
 	if _, shown := r.PostForm["source"]; shown { // only a form that showed the choice carries it
@@ -219,8 +213,13 @@ func saveMusic(r *http.Request) string {
 		}
 		tok = &t
 	}
-	if err := config.Set().MusicAssistant().Server(addr, tok); err != nil {
-		return trf("web_music_could_not_save_s", err.Error())
+	if hasAddress || tok != nil {
+		if !hasAddress {
+			addr = config.Get().MusicAssistant.URL
+		}
+		if err := config.Set().MusicAssistant().Server(addr, tok); err != nil {
+			return trf("web_music_could_not_save_s", err.Error())
+		}
 	}
 	if hasDelay && delay != sendspin.Get().Delay() {
 		sendspin.Get().SetDelay(delay)
@@ -231,7 +230,7 @@ func saveMusic(r *http.Request) string {
 		}
 	}
 	musicLookup.forget() // the next draw asks the server as it is now saved
-	slog.Info("setup page: music assistant set", "url", addr, "token", tok != nil, "source", config.Get().MusicAssistant.Source)
+	slog.Info("setup page: music assistant settings saved", "server_changed", hasAddress, "token_changed", tok != nil)
 	return ""
 }
 

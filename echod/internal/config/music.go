@@ -34,7 +34,7 @@ func (w MusicAssistantWriter) Server(url string, token *string) error {
 		c.MusicAssistant.URL = url
 		if token != nil {
 			if c.MusicFamily.Enabled {
-				return errors.New("edit the access token in the family profile instead")
+				return errors.New("edit the access token in its music profile instead")
 			}
 			c.MusicAssistant.Token = *token
 		}

@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"net/url"
 	"slices"
 	"strings"
 	"unicode"
@@ -53,8 +54,8 @@ func (f MusicFamily) Public() []MusicProfileInfo {
 func (c *Config) migrateMusicFamily() {
 	if !c.MusicFamily.Enabled && c.MusicAssistant.Token != "" {
 		c.MusicFamily = MusicFamily{Enabled: true, Profiles: []MusicProfile{{
-			ID: "legacy", Name: "Standard", Token: c.MusicAssistant.Token,
-		}}, ActiveID: "legacy", DefaultID: "legacy", Remember: true}
+			ID: "legacy", Name: "Music Assistant", Token: c.MusicAssistant.Token,
+		}}, ActiveID: "legacy", Remember: true}
 	}
 	c.syncMusicFamily()
 }
@@ -87,6 +88,19 @@ var musicProfileColors = []string{"", "blue", "green", "purple", "orange", "pink
 // SaveProfile creates a profile when id is empty; a blank token on edit preserves its
 // credential. Never include a token or a user-supplied value in a returned error.
 func (w MusicAssistantWriter) SaveProfile(id, name, color, token string) error {
+	return w.SaveProfileAt(id, name, color, token, "")
+}
+
+// SaveProfileAt can set the shared server together with the first profile in
+// one atomic update. An existing profile's credentials must never be redirected.
+func (w MusicAssistantWriter) SaveProfileAt(id, name, color, token, server string) error {
+	if server != "" {
+		u, err := url.Parse(server)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+			u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
+			return errors.New("invalid music server address")
+		}
+	}
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > 40 || strings.ContainsFunc(name, unicode.IsControl) {
 		return errors.New("profile name must contain 1–40 characters")
@@ -99,10 +113,16 @@ func (w MusicAssistantWriter) SaveProfile(id, name, color, token string) error {
 	}
 	return w.st.UpdateChecked(func(c *Config) error {
 		c.migrateMusicFamily()
+		f := &c.MusicFamily
+		if server != "" && server != c.MusicAssistant.URL {
+			if id != "" || len(f.Profiles) != 0 || c.MusicAssistant.Token != "" {
+				return errors.New("delete the existing music profiles before changing the server address")
+			}
+			c.MusicAssistant.URL = server
+		}
 		if c.MusicAssistant.URL == "" {
 			return errors.New("set the server first")
 		}
-		f := &c.MusicFamily
 		if id == "" {
 			if !validMusicToken(token) {
 				return errors.New("a new profile needs an access token")
@@ -114,14 +134,8 @@ func (w MusicAssistantWriter) SaveProfile(id, name, color, token string) error {
 			id = hex.EncodeToString(b[:])
 			f.Enabled = true
 			f.Profiles = append(f.Profiles, MusicProfile{ID: id, Name: name, Color: color, Token: token})
-			if f.DefaultID == "" {
-				f.DefaultID = id
-			}
-			// New multi-profile configuration asks on entry unless the household
-			// intentionally changes the policy afterwards.
-			if len(f.Profiles) > 1 {
-				f.Remember = false
-			}
+			// All new profiles are peers. Adding one does not select it,
+			// establish a default or overwrite the user's opening policy.
 		} else {
 			i := slices.IndexFunc(f.Profiles, func(p MusicProfile) bool { return p.ID == id })
 			if i < 0 {

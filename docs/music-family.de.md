@@ -1,4 +1,4 @@
-# Music Assistant – Familienprofile (experimentell)
+# Music Assistant – Benutzerprofile (experimentell)
 
 ## Architektur
 
@@ -23,27 +23,33 @@ nutzt die Profilbibliothek nicht die Home-Assistant-Service-Identität als Ersat
    Versionen 2.10/2.11). Die zu deiner Version gehörende API-Referenz ist unter
    `http://MA-SERVER:8095/api-docs` verfügbar.
 2. In Music Assistant unter **Einstellungen → Benutzerverwaltung** für jedes
-   Familienmitglied einen eigenen Benutzer erstellen. Rolle „User“ oder eine
+   Person einen eigenen Benutzer erstellen. Rolle „User“ oder eine
    entsprechend eingeschränkte eigene Rolle vergeben. Den Echo Show in den erlaubten
    Playern freigeben. Ein Gast darf standardmäßig nicht wiedergeben oder die
-   Warteschlange bearbeiten. Kein Administrator-Token für Kinder verwenden.
+   Warteschlange bearbeiten. Für normale Wiedergabe keine Administrator-Tokens verwenden.
 3. In der Music-Assistant-Oberfläche als jeweiliger Benutzer anmelden. Unter
    **Einstellungen → Profil → Sicherheit** ein langlebiges Access-Token erstellen.
    Musikquellen mit den passenden Eigentümer- und Freigabeeinstellungen versehen.
    Quelle und Playlists werden von Music Assistant verwaltet, nicht in TECHO5 kopiert.
-4. TECHO5s vorhandene geschützte Setup-Seite öffnen. Unter **Sound → Music Assistant**
-   die Serveradresse speichern; möglichst HTTPS mit einem vertrauenswürdigen
-   Zertifikat verwenden. Sendspin wie bisher einmalig verbinden.
-5. Unter **Familienprofile** für jede Person Anzeigenamen, Token und optional eine
-   Avatar-Farbe hinterlegen. „Zugang testen“ prüft den Token und ob das Gerät
-   als zugänglicher, verfügbarer Player gefunden wird. Ein leeres Tokenfeld beim
-   Bearbeiten behält den vorhandenen Token. Löschen erfordert Bestätigung.
-6. Als Öffnungsregel entweder jedes Mal fragen oder das letzte Profil merken.
-   Das Standardprofil dient als explizite Anfangswahl, wenn „Merken“ gewählt
-   und noch kein aktives Profil vorhanden ist. Bei mehreren neu angelegten
-   Profilen wird die Auswahl standardmäßig erneut angezeigt.
+4. TECHO5s vorhandene geschützte Setup-Seite öffnen. Unter **Sound → Music Assistant → Profile**
+   im geöffneten Formular **Profil hinzufügen** die gemeinsame Serveradresse,
+   Anzeigenamen, Zugangstoken und optional Avatar-Farbe der ersten Person angeben.
+   Möglichst HTTPS mit einem vertrauenswürdigen Zertifikat verwenden.
+   „Profil speichern“ speichert Adresse und Profil gemeinsam. Es gibt keinen
+   separaten Hauptaccount.
+5. Alle weiteren Personen über **Profil hinzufügen** mit ihren eigenen Tokens
+   einrichten. Die Serveradresse gilt für alle. „Zugang testen“ prüft auch
+   vor dem Speichern, ob das Profil den vorhandenen Player erreichen darf.
+   Die Eingaben bleiben beim Test im Browser erhalten, sofern JavaScript aktiv
+   ist. Ein leeres Tokenfeld beim Bearbeiten behält den vorhandenen Token.
+   Löschen erfordert Bestätigung. Unter **Wiedergabe und Gerätekopplung**
+   lässt sich Sendspin wie bisher einmalig verbinden und die Verzögerung einstellen.
+6. Unter **Profilauswahl** einstellen, ob jedes Mal gefragt oder das letzte
+   Profil gemerkt werden soll. Das optionale Startprofil ist nur eine
+   Komforteinstellung für den Fall, dass kein letztes Profil existiert.
+   Kein neu angelegtes Profil ist automatisch ausgewählt oder bevorzugt.
 7. Auf dem Echo Show die Musikbibliothek über das vorhandene Dashboard bzw. den
-   Bibliotheksknopf in Now Playing öffnen. Die Auswahl „Wer möchte Musik hören?“
+   Bibliotheksknopf in Now Playing öffnen. Die Auswahl „Profil auswählen“
    erscheint. Weitere Personen sind über die Seitentasten erreichbar.
    Der Kopf der Bibliothek zeigt das aktive Profil und öffnet die Auswahl erneut.
    Die Startseite zeigt zuletzt gespielte Titel und Favoriten mit großen Albumcovern; das Haus-Symbol führt wieder dorthin. Die bisherigen Bibliothekstabs und Such-Tastatur bleiben erhalten.
@@ -57,7 +63,7 @@ wirksam werden. Es gibt eine gemeinsame physische Wiedergabe/Warteschlange.
 
 * Profile und Auswahl befinden sich in der vorhandenen atomar geschriebenen
   Konfigurationsdatei (Modus 0600). Das bisherige Token wird beim Laden als
-  Profil „Standard“ übernommen; die nächste Speicherung persistiert die Migration.
+  Profil „Music Assistant“ übernommen; die nächste Speicherung persistiert die Migration.
   Der bisherige Token-Slot spiegelt für bestehende Daemon-Aufrufer nur das aktive
   Profil. Ein aktives Profil zu löschen leert diesen Slot; neu auswählen.
 * Kein Token wird in den Profilfeldern zurückgegeben; die Tokenfelder sind leer.
@@ -65,11 +71,11 @@ wirksam werden. Es gibt eine gemeinsame physische Wiedergabe/Warteschlange.
   Einstellungsdateiexport blendet alle Profil-Token aus; lokale Diagnosebereinigung
   kennt die Profil-Token. Ein Restore übernimmt passende lokale Tokens nur für
   dieselbe Serveradresse und interne ID, niemals fremde importierte Tokens.
-* Die Serveradresse kann mit gespeicherten Familienprofilen nicht einfach
+* Die Serveradresse kann mit gespeicherten Profilen nicht einfach
   gewechselt werden. Erst alte Profile entfernen und für den neuen Server neue
   Tokens ausstellen. HTTP-Redirects der API werden nicht verfolgt.
 * Profilwahl ist keine PIN-Anmeldung: Jede Person am Touchscreen kann ein
-  konfiguriertes Profil auswählen. Das ist Komfort, keine Kindersicherung.
+  konfiguriertes Profil auswählen. Das ist eine Komfortfunktion, keine Zugriffssperre am Gerät.
   Die Rollen und Freigaben müssen in Music Assistant korrekt eingestellt sein.
   Home Assistant bleibt für seine eigenen Dashboards und Automationen unabhängig;
   diese haben ihre eigenen Berechtigungen.
